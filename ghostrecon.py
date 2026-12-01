@@ -4969,6 +4969,15 @@ class GhostReconGUI:
             if os.path.isfile(kpath):
                 size = os.path.getsize(kpath) // (1024 * 1024)
                 self.append(w, f"[+] {kite} ready ({size} MB) -> {kpath}\n")
+        # Sweep any leftover archives (from older runs or a failed extract) so
+        # the file picker can't offer a .tar.gz as a wordlist -> 'illegal
+        # wireType 7'.
+        import glob as _glob
+        for stray in _glob.glob(os.path.join(self.KITE_DIR, "*.tar.gz")):
+            try:
+                os.remove(stray)
+            except OSError:
+                pass
         small = os.path.join(self.KITE_DIR, "routes-small.kite")
         if os.path.isfile(small):
             self.master.after(0, lambda: self.api_wordlist.set(small))
@@ -4989,7 +4998,39 @@ class GhostReconGUI:
             messagebox.showwarning("Wordlist", "Choose a .kite/.txt wordlist file, or set "
                                               "an Assetnote wordlist name (-A).")
             return
+        if not an:
+            problem = self._kite_wordlist_problem(wl)
+            if problem:
+                messagebox.showwarning("Wordlist", problem)
+                return
         self._launch(self.run_kiterunner, self.outputs["api"], (targets, wl, an))
+
+    @staticmethod
+    def _kite_wordlist_problem(path):
+        """Return a human-readable reason `path` can't be a kiterunner -w
+        wordlist, or None if it looks usable. kiterunner protobuf-decodes a
+        .kite file; a compressed/corrupt file yields the cryptic
+        'illegal wireType 7' (gzip magic 0x1f -> wire type 7)."""
+        try:
+            with open(path, "rb") as f:
+                head = f.read(4)
+        except OSError as e:
+            return f"Can't read the wordlist file: {e}"
+        if not head:
+            return "The wordlist file is empty."
+        if head[:2] == b"\x1f\x8b":
+            return ("That file is a gzip archive (e.g. routes-small.kite.tar.gz), "
+                    "not an extracted .kite wordlist. kiterunner can't decode it "
+                    "and reports 'illegal wireType 7'.\n\n"
+                    "Pick the extracted *.kite file instead (same folder, no "
+                    ".tar.gz), or re-fetch the wordlists from Settings.")
+        if head[:2] == b"PK":
+            return ("That's a .zip archive. Extract the .kite file from it and "
+                    "select that instead.")
+        if head[:4] == b"BZh" or head[:5] == b"\xfd7zXZ":
+            return ("That file is compressed (bzip2/xz). Extract the .kite "
+                    "wordlist and select that instead.")
+        return None
 
     def run_kiterunner(self, targets, wl, an):
         w = self.outputs["api"]
