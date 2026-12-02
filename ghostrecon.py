@@ -6532,11 +6532,12 @@ class GhostReconGUI:
         except OSError:
             pass
 
-    # ---- Open Redirect (openredirex) ---- #
+    # ---- Open Redirect (built-in scanner) ---- #
     def _build_openredirect_subtab(self, nb):
         tab, self.oredir_input = self._vuln_url_input(
             nb, "Open Redirect",
-            "URLs to test for open redirect (openredirex). "
+            "URLs to test for open redirect. Each payload is shown as it runs; "
+            "off-site redirects are flagged [VULN].\n"
             "Params are auto-fuzzed; or put FUZZ yourself:")
         opt = ttk.Frame(tab)
         opt.grid(row=3, column=0, columnspan=4, sticky="w", padx=4, pady=2)
@@ -6579,9 +6580,9 @@ class GhostReconGUI:
             return
         self._launch(self.run_openredirect, self.outputs["openredirect"], (urls,))
 
-    # openredirex's bundled payloads hard-code example.com / google.com as the
-    # redirect target. We substitute the user's Callback host so a fired redirect
-    # lands on their Collaborator/interactsh host instead of a dead placeholder.
+    # Payload templates: {H} is the redirect target host we try to reach. A
+    # response that redirects off-site to that host (or any host that isn't the
+    # target) confirms the open redirect.
     _OREDIR_PAYLOAD_TMPL = [
         "//{H}@google.com/%2f..", "///google.com/%2f..", "///{H}@google.com/%2f..",
         "////google.com/%2f..", "https://google.com/%2f..", "https://{H}@google.com/%2f..",
@@ -6598,45 +6599,124 @@ class GhostReconGUI:
         "https://{H}", "//{H}", "http://{H}", "{H}", "//{H}/%2e%2e%2f",
     ]
 
-    def _openredirect_payload_file(self, host):
-        payloads = [p.replace("{H}", host) for p in self._OREDIR_PAYLOAD_TMPL]
-        return self._tmp_list(payloads)
+    def _redirect_probe(self, url, timeout=10):
+        """Send one request WITHOUT following redirects. Return
+        (status_code, redirect_url) where redirect_url is curl's absolute
+        resolution of the Location header ('' if none). Honours proxy/headers."""
+        cmd = ["curl", "-s", "-k", "-g", "-o", os.devnull,
+               "-w", "%{http_code} %{redirect_url}",
+               "--max-time", str(timeout)]
+        if self._proxy_url():
+            cmd += ["-x", self._proxy_url()]
+        for h in self._all_headers():
+            cmd += ["-H", h]
+        cmd.append(url)
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True,
+                               timeout=timeout + 3)
+        except (subprocess.SubprocessError, OSError):
+            return "", ""
+        parts = (r.stdout or "").strip().split(" ", 1)
+        code = parts[0] if parts and parts[0].isdigit() else ""
+        redir = parts[1].strip() if len(parts) > 1 else ""
+        return code, redir
+
+    @staticmethod
+    def _is_offsite(target_host, redirect_url):
+        """True if redirect_url points at a host that isn't the target host or
+        a sub/parent of it — i.e. an exploitable open redirect."""
+        if not redirect_url:
+            return False, ""
+        rhost = (urlsplit(redirect_url).hostname or "").lower()
+        thost = (target_host or "").lower()
+        if not rhost:
+            return False, rhost
+        off = rhost != thost \
+            and not rhost.endswith("." + thost) \
+            and not thost.endswith("." + rhost)
+        return off, rhost
 
     def run_openredirect(self, urls):
+        from concurrent.futures import ThreadPoolExecutor, as_completed
         w = self.outputs["openredirect"]
-        if not self.require(w, "openredirex"):
+        if not self.require(w, "curl"):
             return
         outdir = self.state["outdir"] or self._new_outdir(
             re.sub(r'^https?://', '', urls[0]).split("/")[0])
-        fuzzed = self._fuzzify_urls(urls)
-        infile = self._tmp_list(fuzzed)
         out = os.path.join(outdir, "openredirect.txt")
         host = self.gopts.get("oob_host", "").strip()
-        payfile = None
-        extra = ""
+        # Sentinel external host used when no Callback host is configured; any
+        # redirect to it (or any off-site host) proves the vuln.
+        attacker = host or "evil-redirect-check.example"
         if host:
-            payfile = self._openredirect_payload_file(host)
-            extra = f"-p {shlex.quote(payfile)} "
-            self.append(w, f"[*] Using Callback host as redirect target: {host}\n")
+            self.append(w, f"[*] Redirect target = Callback host: {attacker}\n")
         else:
-            self.append(w, "[!] No Callback host set (Settings -> Global request "
-                           "settings) - using openredirex defaults (example.com/"
-                           "google.com). Set one to point redirects at your "
-                           "Collaborator/interactsh host.\n")
-        # openredirex reads target URLs from stdin and swaps the FUZZ keyword.
-        cmd = (f"openredirex -k FUZZ {extra}-c {int(self.oredir_conc.get())} "
-               f"< {shlex.quote(infile)}")
-        self.append(w, f"[*] {len(fuzzed)} fuzz-URL(s) from {len(urls)} input(s)\n")
-        self.update_status("openredirex running ...")
-        self.run_stream(cmd, w, shell=True, outfile=out)
-        self.append(w, f"\n[+] Open redirect scan done -> {out}\n")
-        self.update_status("Open redirect scan done.")
-        for f in (infile, payfile):
-            if f:
-                try:
-                    os.unlink(f)
-                except OSError:
-                    pass
+            self.append(w, "[*] No Callback host set (Settings -> Global request "
+                           f"settings); using sentinel host '{attacker}'. Any "
+                           "off-site redirect is still flagged.\n")
+        payloads = [p.replace("{H}", attacker) for p in self._OREDIR_PAYLOAD_TMPL]
+        fuzzed = self._fuzzify_urls(urls)
+        jobs = []
+        for fu in fuzzed:
+            thost = (urlsplit(fu).hostname or "").lower()
+            for p in payloads:
+                jobs.append((fu.replace("FUZZ", p), thost, p))
+        total = len(jobs)
+        self.append(w, f"[*] {len(fuzzed)} fuzz-URL(s) x {len(payloads)} payload(s) "
+                       f"= {total} request(s)\n\n")
+        self.update_status(f"Open redirect: 0/{total} ...")
+
+        def probe(job):
+            test_url, thost, _payload = job
+            if self.stop_requested:
+                return None
+            code, redir = self._redirect_probe(test_url)
+            off, _rhost = self._is_offsite(thost, redir) if code.startswith("3") \
+                else (False, "")
+            return (test_url, code, redir, off)
+
+        hits, log_lines, done = [], [], 0
+        workers = max(1, min(int(self.oredir_conc.get()), 50))
+        with ThreadPoolExecutor(max_workers=workers) as ex:
+            futs = [ex.submit(probe, j) for j in jobs]
+            try:
+                for fut in as_completed(futs):
+                    res = fut.result()
+                    done += 1
+                    if res is not None:
+                        test_url, code, redir, off = res
+                        if off:
+                            line = f"[VULN] {test_url}  ->  {redir}"
+                            hits.append(line)
+                        else:
+                            line = (f"  [{code or '---'}] {test_url}"
+                                    + (f"  -> {redir}" if redir else ""))
+                        log_lines.append(line)
+                        self.append(w, line + "\n")
+                    if done % 20 == 0 or done == total:
+                        self.update_status(f"Open redirect: {done}/{total} "
+                                           f"({len(hits)} vuln) ...")
+                    if self.stop_requested:
+                        for f in futs:
+                            f.cancel()
+                        break
+            except KeyboardInterrupt:
+                for f in futs:
+                    f.cancel()
+        try:
+            with open(out, "w") as f:
+                if hits:
+                    f.write("# VULNERABLE (off-site redirects)\n")
+                    f.write("\n".join(hits) + "\n\n")
+                f.write("# all probes\n" + "\n".join(log_lines) + "\n")
+        except OSError as e:
+            self.append(w, f"[!] Could not write {out}: {e}\n")
+        self.append(w, f"\n[+] Open redirect scan done — {len(hits)} vulnerable "
+                       f"of {done} probe(s) -> {out}\n")
+        if hits:
+            self.append(w, "--- Confirmed open redirects ---\n"
+                        + "\n".join(hits) + "\n")
+        self.update_status(f"Open redirect done: {len(hits)} vulnerable.")
 
     # ---- SSRF (custom callback-injection module) ---- #
     def _build_ssrf_subtab(self, nb):
