@@ -399,6 +399,10 @@ DEFAULT_SETTINGS = {
     "oob_disable": False, # disable OAST entirely (nuclei -ni) when a program forbids it
     # Active Testing: LFImap must never reach out-of-band unless explicitly allowed
     "lfi_allow_callbacks": False,  # permit LFImap RFI / reverse-shell / --callback vectors
+    # API keys for passive subdomain sources (sent only to their own service)
+    "shodan_api_key": "",
+    "virustotal_api_key": "",
+    "otx_api_key": "",     # AlienVault OTX (anonymous access is now rate-limited)
 }
 
 # Install one-liner for Python git-clone tools: clone into a shared dir + venv,
@@ -742,6 +746,29 @@ class GhostReconGUI:
                   ).grid(row=row, column=0, columnspan=3, sticky="w", pady=(0, 6))
         row += 1
 
+        section("API keys (passive subdomain sources)")
+        ttk.Label(frm, text="Shodan API key:").grid(row=row, column=0, sticky="w")
+        shodan_key = tk.StringVar(value=g.get("shodan_api_key", ""))
+        ttk.Entry(frm, textvariable=shodan_key, show="*").grid(
+            row=row, column=1, columnspan=2, sticky="ew", padx=4)
+        row += 1
+        ttk.Label(frm, text="VirusTotal API key:").grid(row=row, column=0, sticky="w")
+        vt_key = tk.StringVar(value=g.get("virustotal_api_key", ""))
+        ttk.Entry(frm, textvariable=vt_key, show="*").grid(
+            row=row, column=1, columnspan=2, sticky="ew", padx=4)
+        row += 1
+        ttk.Label(frm, text="AlienVault OTX API key:").grid(row=row, column=0, sticky="w")
+        otx_key = tk.StringVar(value=g.get("otx_api_key", ""))
+        ttk.Entry(frm, textvariable=otx_key, show="*").grid(
+            row=row, column=1, columnspan=2, sticky="ew", padx=4)
+        row += 1
+        ttk.Label(frm, text="Used by stage 1 (Subdomains). OTX anonymous access is now "
+                            "rate-limited — a free key is recommended.\nKeys are stored "
+                            "locally in settings.json (chmod 600) and sent only to their "
+                            "own service.", foreground=t["tab_fg"]
+                  ).grid(row=row, column=0, columnspan=3, sticky="w", pady=(0, 6))
+        row += 1
+
         btns = ttk.Frame(frm)
         btns.grid(row=row, column=0, columnspan=3, sticky="e", pady=(8, 0))
 
@@ -763,6 +790,9 @@ class GhostReconGUI:
                 "oob_server": oob_server.get().strip(), "oob_token": oob_token.get().strip(),
                 "oob_host": oob_host.get().strip(), "oob_disable": oob_disable.get(),
                 "lfi_allow_callbacks": lfi_cb.get(),
+                "shodan_api_key": shodan_key.get().strip(),
+                "virustotal_api_key": vt_key.get().strip(),
+                "otx_api_key": otx_key.get().strip(),
             })
             self._save_settings()
             self._refresh_lfi_callback_ui()
@@ -1502,7 +1532,7 @@ class GhostReconGUI:
     # (key, label, default-on). Heavy / intrusive / setup-needing stages
     # default OFF; core recon + quick passive checks default ON.
     ONESHOT_STAGES = [
-        ("subdomains",   "Subdomains (subfinder · subfaster · crt.sh)", True),
+        ("subdomains",   "Subdomains (subfinder · subfaster · crt.sh · OTX · VT · Shodan)", True),
         ("livehosts",    "Live hosts (httpx)",                      True),
         ("urls",         "URLs & patterns (gau · katana · gf · uro)", True),
         ("ports",        "Port scan (naabu / nmap)",                True),
@@ -1597,7 +1627,7 @@ class GhostReconGUI:
         self.domain_entry.bind("<Return>", lambda e: self.start_subdomain_recon())
         tab.columnconfigure(1, weight=1)
 
-        btn = ttk.Button(tab, text="Enumerate (subfinder, subfaster, crt.sh, crt.name)",
+        btn = ttk.Button(tab, text="Enumerate (subfinder, subfaster, crt.sh, OTX, VT, Shodan)",
                          command=self.start_subdomain_recon)
         btn.grid(row=0, column=2, padx=5, pady=5)
         self.run_buttons.append(btn)
@@ -3573,6 +3603,11 @@ class GhostReconGUI:
                      f"https://crt.name/v1/search?apex={domain}", "-o", out], w)
                 found |= {s for s in self._read_lines(out) if "." in s and " " not in s}
 
+        # Passive API sources: AlienVault OTX (keyless), VirusTotal + Shodan (keyed).
+        found |= self._otx_subdomains(domain, outdir, w)
+        found |= self._vt_subdomains(domain, outdir, w)
+        found |= self._shodan_subdomains(domain, outdir, w)
+
         subs = sorted(s for s in found if s.endswith(domain))
         combined = os.path.join(outdir, "subdomains.txt")
         with open(combined, "w") as f:
@@ -3600,6 +3635,112 @@ class GhostReconGUI:
         except Exception:
             pass
         return results
+
+    # --- Passive API subdomain sources ---------------------------------- #
+    def _otx_subdomains(self, domain, outdir, w):
+        """AlienVault OTX passive DNS. Anonymous access is now rate-limited, so
+        send the free API key (X-OTX-API-KEY header) when one is configured."""
+        if not self.has_tool("curl"):
+            return set()
+        import json
+        self.update_status("Querying AlienVault OTX ...")
+        raw = os.path.join(outdir, "otx.json")
+        url = ("https://otx.alienvault.com/api/v1/indicators/domain/"
+               f"{domain}/passive_dns")
+        cmd = ["curl", "-s", "--max-time", "30"]
+        key = self.gopts.get("otx_api_key", "").strip()
+        if key:
+            cmd += ["-H", f"X-OTX-API-KEY: {key}"]
+        cmd += [url, "-o", raw]
+        self.run_stream(cmd, w, echo=False)
+        names = set()
+        try:
+            with open(raw) as f:
+                data = json.load(f)
+            if isinstance(data, dict) and data.get("detail") and \
+                    not data.get("passive_dns"):
+                self.append(w, f"[!] AlienVault OTX: {data['detail']}"
+                               + ("" if key else " (set a free OTX API key in "
+                                  "Settings)") + "\n")
+                return set()
+            for rec in data.get("passive_dns", []):
+                h = str(rec.get("hostname", "")).strip().lower().rstrip(".")
+                if h.endswith(domain):
+                    names.add(h)
+        except Exception:
+            pass
+        self.append(w, f"[+] AlienVault OTX: {len(names)} names\n")
+        return names
+
+    def _vt_subdomains(self, domain, outdir, w):
+        """VirusTotal v3 subdomains relationship (needs API key)."""
+        key = self.gopts.get("virustotal_api_key", "").strip()
+        if not key:
+            self.append(w, "[*] VirusTotal: no API key set (Settings) — skipping.\n")
+            return set()
+        if not self.has_tool("curl"):
+            return set()
+        import json
+        self.update_status("Querying VirusTotal ...")
+        names = set()
+        raw = os.path.join(outdir, "virustotal.json")
+        url = (f"https://www.virustotal.com/api/v3/domains/{domain}"
+               "/subdomains?limit=40")
+        for _page in range(10):     # cap at ~400 names / 10 requests
+            if self.stop_requested:
+                break
+            self.run_stream(["curl", "-s", "--max-time", "30",
+                             "-H", f"x-apikey: {key}", url, "-o", raw],
+                            w, echo=False)
+            try:
+                with open(raw) as f:
+                    data = json.load(f)
+            except Exception:
+                break
+            if isinstance(data, dict) and data.get("error"):
+                self.append(w, "[!] VirusTotal: "
+                               f"{data['error'].get('message', 'error')}\n")
+                return names
+            for item in data.get("data", []):
+                h = str(item.get("id", "")).strip().lower().rstrip(".")
+                if h.endswith(domain):
+                    names.add(h)
+            url = (data.get("links") or {}).get("next")
+            if not url:
+                break
+        self.append(w, f"[+] VirusTotal: {len(names)} names\n")
+        return names
+
+    def _shodan_subdomains(self, domain, outdir, w):
+        """Shodan DNS DB — returns subdomain prefixes (needs API key)."""
+        key = self.gopts.get("shodan_api_key", "").strip()
+        if not key:
+            self.append(w, "[*] Shodan: no API key set (Settings) — skipping.\n")
+            return set()
+        if not self.has_tool("curl"):
+            return set()
+        import json
+        self.update_status("Querying Shodan ...")
+        raw = os.path.join(outdir, "shodan.json")
+        url = f"https://api.shodan.io/dns/domain/{domain}?key={key}"
+        self.run_stream(["curl", "-s", "--max-time", "30", url, "-o", raw],
+                        w, echo=False)
+        names = set()
+        try:
+            with open(raw) as f:
+                data = json.load(f)
+            if isinstance(data, dict) and data.get("error"):
+                self.append(w, f"[!] Shodan: {data['error']}\n")
+                return set()
+            for sub in data.get("subdomains", []):
+                sub = str(sub).strip().lower().rstrip(".")
+                full = domain if sub in ("", "@") else f"{sub}.{domain}"
+                if full.endswith(domain):
+                    names.add(full)
+        except Exception:
+            pass
+        self.append(w, f"[+] Shodan: {len(names)} names\n")
+        return names
 
     @staticmethod
     def _read_lines(path):
