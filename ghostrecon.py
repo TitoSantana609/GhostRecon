@@ -872,6 +872,8 @@ class GhostReconGUI:
                    command=self.save_active_output).grid(row=0, column=3, padx=4)
         ttk.Button(bottom, text="Clear Active Tab",
                    command=self.clear_active_output).grid(row=0, column=4, padx=4)
+        ttk.Button(bottom, text="Clear Input",
+                   command=self.clear_active_input).grid(row=0, column=5, padx=4)
 
     def _make_output(self, parent):
         frame = ttk.Frame(parent)
@@ -1568,6 +1570,7 @@ class GhostReconGUI:
 
         ttk.Label(tab, text="Target URL / domain:").grid(row=2, column=0, sticky="w", padx=5)
         self.os_target = ttk.Entry(tab, width=55)
+        self.os_target._gr_input = True
         self.os_target.grid(row=2, column=1, sticky="ew", padx=5, pady=4)
         self.os_target.bind("<Return>", lambda e: self.start_oneshot())
         self.os_run_btn = ttk.Button(tab, text="▶ Run Full Pipeline",
@@ -1623,6 +1626,7 @@ class GhostReconGUI:
 
         ttk.Label(tab, text="Domain:").grid(row=0, column=0, sticky="w", padx=5, pady=5)
         self.domain_entry = ttk.Entry(tab, width=45)
+        self.domain_entry._gr_input = True
         self.domain_entry.grid(row=0, column=1, sticky="ew", padx=5, pady=5)
         self.domain_entry.bind("<Return>", lambda e: self.start_subdomain_recon())
         tab.columnconfigure(1, weight=1)
@@ -1679,6 +1683,7 @@ class GhostReconGUI:
         ttk.Label(tab, text="Hosts (one per line, or use previous stage):"
                   ).grid(row=0, column=0, columnspan=3, sticky="w", padx=5, pady=(5, 0))
         self.hosts_input = tk.Text(tab, height=5, wrap=tk.NONE, font=("Courier New", 10))
+        self.hosts_input._gr_input = True
         self.hosts_input.grid(row=1, column=0, columnspan=3, sticky="ew", padx=5, pady=5)
         tab.columnconfigure(0, weight=1)
 
@@ -1699,6 +1704,7 @@ class GhostReconGUI:
 
         ttk.Label(tab, text="Domain/URL:").grid(row=0, column=0, sticky="w", padx=5, pady=5)
         self.url_entry = ttk.Entry(tab, width=40)
+        self.url_entry._gr_input = True
         self.url_entry.grid(row=0, column=1, sticky="ew", padx=5, pady=5)
         self.url_entry.bind("<Return>", lambda e: self.start_url_recon())
         tab.columnconfigure(1, weight=1)
@@ -1733,6 +1739,7 @@ class GhostReconGUI:
 
         ttk.Label(tab, text="Host/IP:").grid(row=0, column=0, sticky="w", padx=5, pady=5)
         self.port_entry = ttk.Entry(tab, width=40)
+        self.port_entry._gr_input = True
         self.port_entry.grid(row=0, column=1, sticky="ew", padx=5, pady=5)
         tab.columnconfigure(1, weight=1)
 
@@ -1756,6 +1763,7 @@ class GhostReconGUI:
         ttk.Label(tab, text="Targets (one per line, or use live hosts):"
                   ).grid(row=0, column=0, columnspan=3, sticky="w", padx=5, pady=(5, 0))
         self.vuln_input = tk.Text(tab, height=5, wrap=tk.NONE, font=("Courier New", 10))
+        self.vuln_input._gr_input = True
         self.vuln_input.grid(row=1, column=0, columnspan=3, sticky="ew", padx=5, pady=5)
         tab.columnconfigure(0, weight=1)
 
@@ -1786,6 +1794,7 @@ class GhostReconGUI:
         ttk.Label(tab, text="Target URLs (one per line, or use live hosts):"
                   ).grid(row=0, column=0, columnspan=4, sticky="w", padx=5, pady=(5, 0))
         self.dirbust_input = tk.Text(tab, height=3, wrap=tk.NONE, font=("Courier New", 10))
+        self.dirbust_input._gr_input = True
         self.dirbust_input.grid(row=1, column=0, columnspan=4, sticky="ew", padx=5, pady=5)
 
         row2 = ttk.Frame(tab)
@@ -2156,6 +2165,45 @@ class GhostReconGUI:
             w.config(state="normal")
             w.delete("1.0", tk.END)
             w.config(state="disabled")
+
+    def clear_active_input(self):
+        """Clear the primary target input box(es) on the visible (sub-)tab.
+        Only widgets marked `_gr_input` are cleared, so option fields
+        (spinboxes, tokens, flags) are left untouched."""
+        if self._on_notes_tab():
+            return
+        try:
+            frame = self.master.nametowidget(self.notebook.select())
+        except (KeyError, tk.TclError):
+            return
+        for wdg in self._find_inputs(self._active_subframe(frame)):
+            try:
+                if isinstance(wdg, tk.Text):
+                    wdg.delete("1.0", tk.END)
+                else:                      # tk/ttk Entry
+                    wdg.delete(0, tk.END)
+            except tk.TclError:
+                pass
+
+    def _active_subframe(self, frame):
+        """Descend through nested notebooks to the selected sub-tab's frame."""
+        for child in frame.winfo_children():
+            if isinstance(child, ttk.Notebook):
+                try:
+                    return self._active_subframe(
+                        self.master.nametowidget(child.select()))
+                except (KeyError, tk.TclError):
+                    continue
+        return frame
+
+    def _find_inputs(self, widget):
+        """All `_gr_input`-marked widgets under `widget`."""
+        found = []
+        for child in widget.winfo_children():
+            if getattr(child, "_gr_input", False):
+                found.append(child)
+            found.extend(self._find_inputs(child))
+        return found
 
     def _active_widget(self):
         """The output Text of the currently visible tab, descending through any
@@ -4278,6 +4326,7 @@ class GhostReconGUI:
                                            sticky="w", padx=4, pady=(4, 0))
         box = tk.Text(parent, height=4, wrap=tk.NONE, font=("Courier New", 10))
         box.grid(row=1, column=0, columnspan=4, sticky="ew", padx=4, pady=4)
+        box._gr_input = True            # Clear Input target
         parent.columnconfigure(0, weight=1)
         bar = ttk.Frame(parent)
         bar.grid(row=2, column=0, columnspan=4, sticky="w", padx=4)
@@ -4398,10 +4447,12 @@ class GhostReconGUI:
         ttk.Label(tab, text="Target (host or IP to send requests to):"
                   ).grid(row=0, column=0, sticky="w", padx=4, pady=3)
         self.vhost_target = ttk.Entry(tab)
+        self.vhost_target._gr_input = True
         self.vhost_target.grid(row=0, column=1, sticky="ew", padx=4)
         ttk.Label(tab, text="Base domain (FUZZ.<base> in Host header):"
                   ).grid(row=1, column=0, sticky="w", padx=4, pady=3)
         self.vhost_domain = ttk.Entry(tab)
+        self.vhost_domain._gr_input = True
         self.vhost_domain.grid(row=1, column=1, sticky="ew", padx=4)
         ttk.Label(tab, text="Wordlist:").grid(row=2, column=0, sticky="w", padx=4, pady=3)
         wlf = ttk.Frame(tab)
@@ -4547,6 +4598,7 @@ class GhostReconGUI:
         tab.columnconfigure(1, weight=1)
         ttk.Label(tab, text="WordPress URL:").grid(row=0, column=0, sticky="w", padx=4, pady=3)
         self.wpscan_url = ttk.Entry(tab)
+        self.wpscan_url._gr_input = True
         self.wpscan_url.grid(row=0, column=1, sticky="ew", padx=4)
         opt = ttk.Frame(tab)
         opt.grid(row=1, column=0, columnspan=2, sticky="w", padx=4, pady=2)
@@ -5859,6 +5911,7 @@ class GhostReconGUI:
                             "https://site/view?id=1):").grid(
             row=0, column=0, columnspan=3, sticky="w", padx=4, pady=(4, 0))
         self.sqlmap_url = ttk.Entry(tab)
+        self.sqlmap_url._gr_input = True
         self.sqlmap_url.grid(row=1, column=0, columnspan=3, sticky="ew", padx=4, pady=2)
         mrow = ttk.Frame(tab)
         mrow.grid(row=2, column=0, columnspan=3, sticky="ew", padx=4)
@@ -6032,6 +6085,7 @@ class GhostReconGUI:
                             ".../page.php?file=PWN):").grid(
             row=0, column=0, columnspan=3, sticky="w", padx=4, pady=(4, 0))
         self.lfi_url = ttk.Entry(tab)
+        self.lfi_url._gr_input = True
         self.lfi_url.grid(row=1, column=0, columnspan=3, sticky="ew", padx=4, pady=2)
         mrow = ttk.Frame(tab)
         mrow.grid(row=2, column=0, columnspan=3, sticky="ew", padx=4)
@@ -6257,6 +6311,7 @@ class GhostReconGUI:
                             "https://site/search?q=test):").grid(
             row=0, column=0, columnspan=3, sticky="w", padx=4, pady=(4, 0))
         self.dalfox_url = ttk.Entry(tab)
+        self.dalfox_url._gr_input = True
         self.dalfox_url.grid(row=1, column=0, columnspan=3, sticky="ew", padx=4, pady=2)
         mrow = ttk.Frame(tab)
         mrow.grid(row=2, column=0, columnspan=3, sticky="ew", padx=4)
@@ -6877,6 +6932,7 @@ class GhostReconGUI:
         ttk.Label(tab, text="…or a git URL to clone & scan:").grid(
             row=2, column=0, columnspan=3, sticky="w", padx=4, pady=(6, 0))
         self.secrets_giturl = ttk.Entry(tab)
+        self.secrets_giturl._gr_input = True
         self.secrets_giturl.grid(row=3, column=0, columnspan=3, sticky="ew", padx=4, pady=2)
         opt = ttk.Frame(tab)
         opt.grid(row=4, column=0, columnspan=3, sticky="w", padx=4, pady=2)
