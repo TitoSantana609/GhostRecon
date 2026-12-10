@@ -68,6 +68,13 @@ def is_url(value):
     return bool(URL_RE.match(value))
 
 
+def in_domain(name, domain):
+    """True if `name` is `domain` itself or a subdomain of it. A bare
+    endswith() would also let notexample.com through for example.com."""
+    name, domain = name.lower().rstrip("."), domain.lower().rstrip(".")
+    return name == domain or name.endswith("." + domain)
+
+
 def sanitize_for_path(value):
     return re.sub(r'[^A-Za-z0-9._-]', '_', value).strip('_') or "target"
 
@@ -269,7 +276,7 @@ DEFAULT_FILE_EXTS = (
     "msg,eml,pst,ost,vcf,"
     "zip,rar,7z,tar,gz,tgz,tar.gz,"
     "bak,old,backup,sql,db,sqlite,mdb,"
-    "log,conf,config,ini,env,cfg,"
+    "json,log,conf,config,ini,env,cfg,"
     "key,pem,ppk,p12,pfx,kdbx"
 )
 
@@ -3706,7 +3713,7 @@ class GhostReconGUI:
         found |= self._vt_subdomains(domain, outdir, w)
         found |= self._shodan_subdomains(domain, outdir, w)
 
-        subs = sorted(s for s in found if s.endswith(domain))
+        subs = sorted(s for s in found if in_domain(s, domain))
         combined = os.path.join(outdir, "subdomains.txt")
         with open(combined, "w") as f:
             f.write("\n".join(subs) + ("\n" if subs else ""))
@@ -3728,7 +3735,7 @@ class GhostReconGUI:
             for entry in data:
                 for name in str(entry.get("name_value", "")).splitlines():
                     name = name.strip().lstrip("*.").lower()
-                    if name.endswith(domain):
+                    if in_domain(name, domain):
                         results.add(name)
         except Exception:
             pass
@@ -3763,7 +3770,7 @@ class GhostReconGUI:
                 return set()
             for rec in data.get("passive_dns", []):
                 h = str(rec.get("hostname", "")).strip().lower().rstrip(".")
-                if h.endswith(domain):
+                if in_domain(h, domain):
                     names.add(h)
         except Exception:
             pass
@@ -3801,7 +3808,7 @@ class GhostReconGUI:
                 return names
             for item in data.get("data", []):
                 h = str(item.get("id", "")).strip().lower().rstrip(".")
-                if h.endswith(domain):
+                if in_domain(h, domain):
                     names.add(h)
             url = (data.get("links") or {}).get("next")
             if not url:
@@ -3833,7 +3840,7 @@ class GhostReconGUI:
             for sub in data.get("subdomains", []):
                 sub = str(sub).strip().lower().rstrip(".")
                 full = domain if sub in ("", "@") else f"{sub}.{domain}"
-                if full.endswith(domain):
+                if in_domain(full, domain):
                     names.add(full)
         except Exception:
             pass
@@ -3935,6 +3942,10 @@ class GhostReconGUI:
             self.run_stream(self.augment(["katana", "-u", url, "-silent", "-jc"],
                                          "katana"), w, outfile=out)
             all_urls |= self._read_lines(out, lower=False)
+
+        # Tools' stderr is captured into their output files too (e.g. gau's
+        # 'level=warning msg="error reading config"'), so keep only real URLs.
+        all_urls = {u for u in all_urls if re.match(r"https?://\S+$", u, re.I)}
 
         combined = os.path.join(outdir, "all_urls.txt")
         with open(combined, "w") as f:
