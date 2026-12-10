@@ -261,6 +261,47 @@ BROWSER_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
 
 
 # --------------------------------------------------------------------------- #
+# Interesting files in discovered URLs (stage 3): leaked Office docs, Outlook
+# messages, PDFs, backups, dumps, archives. Editable in the URLs tab.
+# --------------------------------------------------------------------------- #
+DEFAULT_FILE_EXTS = (
+    "pdf,doc,docx,docm,xls,xlsx,xlsm,csv,ppt,pptx,odt,ods,odp,rtf,"
+    "msg,eml,pst,ost,vcf,"
+    "zip,rar,7z,tar,gz,tgz,tar.gz,"
+    "bak,old,backup,sql,db,sqlite,mdb,"
+    "log,conf,config,ini,env,cfg,"
+    "key,pem,ppk,p12,pfx,kdbx"
+)
+
+
+def parse_file_exts(text):
+    """'pdf, .DOCX  msg' -> ['tar.gz', 'docx', 'msg', 'pdf'] (longest first, so
+    'tar.gz' wins over 'gz')."""
+    exts = {e.strip().lstrip(".").lower() for e in re.split(r"[,\s]+", text or "")}
+    exts.discard("")
+    return sorted(exts, key=lambda e: (-len(e), e))
+
+
+def match_file_ext(url, exts):
+    """Return (ext, where) if the URL's path -- or a query value such as
+    download.php?file=report.pdf -- ends in one of `exts`; else None."""
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return None
+    path = parts.path.lower().rstrip("/")
+    for ext in exts:
+        if path.endswith("." + ext):
+            return ext, "path"
+    for _k, v in parse_qsl(parts.query, keep_blank_values=False):
+        v = v.lower().split("#")[0].rstrip("/")
+        for ext in exts:
+            if v.endswith("." + ext):
+                return ext, "query"
+    return None
+
+
+# --------------------------------------------------------------------------- #
 # JavaScript analysis: pull endpoints + secrets out of .js source (no deps, so
 # it works without jsluice; jsluice is used too when present for richer results)
 # --------------------------------------------------------------------------- #
@@ -468,6 +509,7 @@ class GhostReconGUI:
             "live_hosts": [],
             "live_urls": [],           # httpx results with scheme (http/https)
             "urls": [],
+            "file_urls": [],           # stage-3 URLs pointing at docs/backups/etc.
             "dirs": [],                # merged dirb + ffuf findings
         }
 
@@ -1536,7 +1578,7 @@ class GhostReconGUI:
     ONESHOT_STAGES = [
         ("subdomains",   "Subdomains (subfinder · subfaster · crt.sh · OTX · VT · Shodan)", True),
         ("livehosts",    "Live hosts (httpx)",                      True),
-        ("urls",         "URLs & patterns (gau · katana · gf · uro)", True),
+        ("urls",         "URLs, patterns & files (gau · katana · gf · uro)", True),
         ("ports",        "Port scan (naabu / nmap)",                True),
         ("nuclei",       "Vulnerabilities (nuclei)",                True),
         ("js",           "JS analysis (katana · jsluice)",          True),
@@ -1724,6 +1766,13 @@ class GhostReconGUI:
         ttk.Checkbutton(srcframe, text="gau", variable=self.src_gau).pack(side="left")
         ttk.Checkbutton(srcframe, text="waybackurls", variable=self.src_wayback).pack(side="left")
         ttk.Checkbutton(srcframe, text="katana", variable=self.src_katana).pack(side="left")
+
+        self.extract_files = tk.BooleanVar(value=True)
+        ttk.Checkbutton(tab, text="Extract files:", variable=self.extract_files
+                        ).grid(row=3, column=0, sticky="w", padx=5, pady=5)
+        self.file_exts_entry = ttk.Entry(tab, width=40)
+        self.file_exts_entry.insert(0, DEFAULT_FILE_EXTS)
+        self.file_exts_entry.grid(row=3, column=1, columnspan=2, sticky="ew", padx=5, pady=5)
 
         btn = ttk.Button(tab, text="Discover URLs + filter",
                          command=self.start_url_recon)
@@ -3494,6 +3543,7 @@ class GhostReconGUI:
         self.append(w, f"  subdomains : {len(self.state.get('subdomains', []))}\n")
         self.append(w, f"  live hosts : {len(self.state.get('live_hosts', []))}\n")
         self.append(w, f"  URLs       : {len(self.state.get('urls', []))}\n")
+        self.append(w, f"  file URLs  : {len(self.state.get('file_urls', []))}\n")
         self.append(w, f"  ran        : {len(done)}   "
                        f"skipped: {len(skipped)}   errored: {len(failed)}\n")
         if skipped:
@@ -3791,11 +3841,14 @@ class GhostReconGUI:
         return names
 
     @staticmethod
-    def _read_lines(path):
+    def _read_lines(path, lower=True):
+        """Unique non-blank lines. Pass lower=False for URLs: paths are
+        case-sensitive on most servers (/Docs/Q3.PDF != /docs/q3.pdf)."""
         if not os.path.exists(path):
             return set()
-        with open(path) as f:
-            return {ln.strip().lower() for ln in f if ln.strip()}
+        with open(path, errors="replace") as f:
+            return {(ln.strip().lower() if lower else ln.strip())
+                    for ln in f if ln.strip()}
 
     # ------------------------------------------------------------------ #
     # Stage 2: Live hosts (httpx)
@@ -3867,13 +3920,13 @@ class GhostReconGUI:
             self.update_status("Running gau ...")
             out = os.path.join(outdir, "gau.txt")
             self.run_stream(f"echo {bare} | gau", w, shell=True, outfile=out)
-            all_urls |= self._read_lines(out)
+            all_urls |= self._read_lines(out, lower=False)
 
         if self.src_wayback.get() and self.require(w, "waybackurls"):
             self.update_status("Running waybackurls ...")
             out = os.path.join(outdir, "waybackurls.txt")
             self.run_stream(f"echo {bare} | waybackurls", w, shell=True, outfile=out)
-            all_urls |= self._read_lines(out)
+            all_urls |= self._read_lines(out, lower=False)
 
         if self.src_katana.get() and self.require(w, "katana"):
             self.update_status("Running katana ...")
@@ -3881,13 +3934,16 @@ class GhostReconGUI:
             url = target if target.startswith("http") else f"https://{bare}"
             self.run_stream(self.augment(["katana", "-u", url, "-silent", "-jc"],
                                          "katana"), w, outfile=out)
-            all_urls |= self._read_lines(out)
+            all_urls |= self._read_lines(out, lower=False)
 
         combined = os.path.join(outdir, "all_urls.txt")
         with open(combined, "w") as f:
             f.write("\n".join(sorted(all_urls)) + ("\n" if all_urls else ""))
         self.state["urls"] = sorted(all_urls)
         self.append(w, f"\n[+] {len(all_urls)} unique URLs -> {combined}\n")
+
+        if self.extract_files.get():
+            self._extract_file_urls(all_urls, outdir, w)
 
         pattern = self.gf_pattern.get()
         if self.require(w, "gf", "uro") and self.ensure_gf_patterns(w):
@@ -3905,6 +3961,55 @@ class GhostReconGUI:
                 else:
                     self.append(w, f"\n[+] Saved to {out}\n")
         self.update_status(f"URL recon done. Results in {outdir}")
+
+    FILE_SHOW_PER_EXT = 200   # cap per extension in the pane; full list on disk
+
+    def _extract_file_urls(self, urls, outdir, w):
+        """Pick out URLs pointing at documents/backups/etc. (pdf, docx, msg ...),
+        grouped by extension. Writes interesting_files.txt plus files/<ext>.txt."""
+        exts = parse_file_exts(self.file_exts_entry.get())
+        if not exts:
+            self.append(w, "[!] File extraction on, but no extensions listed -- skipping.\n")
+            return
+        self.update_status("Extracting file URLs ...")
+        by_ext, seen = {}, set()
+        for u in sorted(urls):
+            key = u.split("#", 1)[0]
+            if key in seen:
+                continue
+            seen.add(key)
+            hit = match_file_ext(key, exts)
+            if hit:
+                by_ext.setdefault(hit[0], []).append((key, hit[1]))
+
+        total = sum(len(v) for v in by_ext.values())
+        self.state["file_urls"] = sorted(u for v in by_ext.values() for u, _ in v)
+        self.append(w, f"\n--- Interesting files ({total}) ---\n")
+        if not total:
+            self.append(w, "[*] No URLs matched the file extension list.\n")
+            return
+
+        out_all = os.path.join(outdir, "interesting_files.txt")
+        ext_dir = os.path.join(outdir, "files")
+        os.makedirs(ext_dir, exist_ok=True)
+        order = sorted(by_ext, key=lambda e: (-len(by_ext[e]), e))
+        self.append(w, "  " + "  ".join(f"{e}:{len(by_ext[e])}" for e in order) + "\n")
+        with open(out_all, "w") as fa:
+            for ext in order:
+                hits = by_ext[ext]
+                with open(os.path.join(ext_dir, f"{ext}.txt"), "w") as fe:
+                    fe.write("\n".join(u for u, _ in hits) + "\n")
+                fa.write("\n".join(u for u, _ in hits) + "\n")
+                self.append(w, f"\n[{ext}] {len(hits)}\n")
+                for u, where in hits[:self.FILE_SHOW_PER_EXT]:
+                    tag = "  (via query param)" if where == "query" else ""
+                    self.append(w, f"  {u}{tag}\n")
+                if len(hits) > self.FILE_SHOW_PER_EXT:
+                    self.append(w, f"  ... {len(hits) - self.FILE_SHOW_PER_EXT} more "
+                                   f"in files/{ext}.txt\n")
+        self.append(w, f"\n[+] {total} file URLs -> {out_all} (per-type lists in {ext_dir})\n"
+                       "    Archived hits may be gone live -- try "
+                       "https://web.archive.org/web/2/<url> for a cached copy.\n")
 
     # ------------------------------------------------------------------ #
     # Stage 4: Ports (naabu / nmap)
