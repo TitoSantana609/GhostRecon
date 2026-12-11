@@ -4221,6 +4221,31 @@ class GhostReconGUI:
             tag = sanitize_for_path(re.sub(r'^https?://', '', base, flags=re.I))
             self.append(w, f"\n=== [{i}/{len(targets)}] {base} ===\n")
 
+            common = ["-noninteractive", "-json", "-mc", "all", "-t", str(threads)]
+            if rate:
+                common += ["-rate", str(rate)]
+            if cfg["jitter"]:
+                common += ["-p", "0.1-1.0"]
+            if cfg["ua"]:
+                common += ["-H", f"User-Agent: {cfg['ua']}"]
+            if fspec["fr"]:   # needs the body, so ffuf applies it natively
+                common += ["-fr", fspec["fr"]]
+            # Global Burp proxy + custom headers (the tab owns rate + UA).
+            if self._proxy_url():
+                common += ["-x", self._proxy_url()]
+            for h in self._all_headers():
+                if not (cfg["ua"] and h.lower().startswith("user-agent:")):
+                    common += ["-H", h]
+            # Calibration probes go through ffuf, but the result filters dirb too.
+            calib = {}
+            if fspec["ac"]:
+                if self.has_tool("ffuf"):
+                    calib = self._ffuf_calibrate(base, common, w, exts)
+                else:
+                    self.append(w, "[!] Auto-calibrate needs ffuf installed; skipped.\n")
+            if self.stop_requested:
+                continue
+
             if "dirb" in tools and not self.stop_requested:
                 self.update_status(f"dirb -> {base} ({i}/{len(targets)})")
                 out = os.path.join(outdir, f"dirb_{tag}.txt")
@@ -4236,29 +4261,12 @@ class GhostReconGUI:
                 # dirb block-buffers stdout into a pipe; force line buffering
                 if shutil.which("stdbuf"):
                     cmd = ["stdbuf", "-oL"] + cmd
-                self.run_stream(cmd, w, on_line=lambda ln, b=base: self._dirb_line(ln, b, w, add))
+                self.run_stream(cmd, w, on_line=lambda ln, b=base, c=calib:
+                                self._dirb_line(ln, b, w, add, fspec, c))
                 self._feed["done"] = True
 
             if "ffuf" in tools and not self.stop_requested:
                 self.update_status(f"ffuf -> {base} ({i}/{len(targets)})")
-                common = ["-noninteractive", "-json", "-mc", "all", "-t", str(threads)]
-                if rate:
-                    common += ["-rate", str(rate)]
-                if cfg["jitter"]:
-                    common += ["-p", "0.1-1.0"]
-                if cfg["ua"]:
-                    common += ["-H", f"User-Agent: {cfg['ua']}"]
-                if fspec["fr"]:   # needs the body, so ffuf applies it natively
-                    common += ["-fr", fspec["fr"]]
-                # Global Burp proxy + custom headers (the tab owns rate + UA).
-                if self._proxy_url():
-                    common += ["-x", self._proxy_url()]
-                for h in self._all_headers():
-                    if not (cfg["ua"] and h.lower().startswith("user-agent:")):
-                        common += ["-H", h]
-                calib = self._ffuf_calibrate(base, common, w, exts) if fspec["ac"] else {}
-                if self.stop_requested:
-                    continue
                 cmd = ["ffuf", "-u", base + "/FUZZ", "-w", wls["ffuf"], "-ic"] + common
                 if cfg["recursive"]:
                     cmd += ["-recursion", "-recursion-depth", "2"]
@@ -4302,12 +4310,14 @@ class GhostReconGUI:
     def _rel(url, base):
         return (url[len(base):] or "/") if url.startswith(base) else url
 
-    def _dirb_line(self, line, base, w, add):
+    def _dirb_line(self, line, base, w, add, fspec, calib):
         ln = line.strip()
         m = self.DIRB_HIT_RE.match(ln)
         if m:   # with -v dirb reports every word; 404 = not found
             url, code, size = m.groups()
-            hit = code != "404"
+            # dirb only gives status + size, so -fw/-fl/-fr can't apply here.
+            hit = code != "404" and self._ffuf_is_hit(
+                {"status": int(code), "length": int(size)}, fspec, calib)
             self._feed_push(self._rel(url, base), code, size, hit)
             if hit:
                 add(url, code, size, "dirb")
@@ -4364,11 +4374,12 @@ class GhostReconGUI:
     @staticmethod
     def _ffuf_is_hit(r, fspec, calib):
         code, size = r.get("status", 0), r.get("length", 0)
-        words, lines = r.get("words", 0), r.get("lines", 0)
+        words, lines = r.get("words"), r.get("lines")
         if fspec["mc"] != "all" and not in_ranges(code, fspec["mc"]):
             return False
         if (in_ranges(code, fspec["fc"]) or in_ranges(size, fspec["fs"])
-                or in_ranges(words, fspec["fw"]) or in_ranges(lines, fspec["fl"])):
+                or (words is not None and in_ranges(words, fspec["fw"]))
+                or (lines is not None and in_ranges(lines, fspec["fl"]))):
             return False
         rule = calib.get(code)   # auto-calibration: (field, value(s)) per status
         if rule:
