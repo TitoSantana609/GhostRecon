@@ -1677,6 +1677,8 @@ class GhostReconGUI:
                     ).pack(side="left", padx=4)
         ttk.Checkbutton(ctl, text="Also run amass (slow; opt-in)",
                         variable=self._amass_var()).pack(side="left", padx=(16, 0))
+        ttk.Checkbutton(ctl, text="Recurse into subdomains (settings on Subdomains tab)",
+                        variable=self._recurse_vars()[0]).pack(side="left", padx=(16, 0))
 
         extrow = ttk.Frame(tab)
         extrow.grid(row=5, column=0, columnspan=3, sticky="w", padx=4, pady=(0, 4))
@@ -1711,6 +1713,21 @@ class GhostReconGUI:
                         variable=self._amass_var()
                         ).grid(row=1, column=0, columnspan=3, sticky="w", padx=5)
 
+        rec_on, rec_depth, rec_max = self._recurse_vars()
+        rec = ttk.Frame(tab)
+        rec.grid(row=2, column=0, columnspan=3, sticky="w", padx=5, pady=(2, 0))
+        ttk.Checkbutton(rec, text="Recurse: also enumerate found subdomains as roots "
+                                  "(finds app.dev.example.com)",
+                        variable=rec_on).pack(side="left")
+        ttk.Label(rec, text="   Depth:").pack(side="left")
+        ttk.Spinbox(rec, from_=1, to=3, width=3, textvariable=rec_depth
+                    ).pack(side="left", padx=4)
+        ttk.Label(rec, text="Max subdomains per round:").pack(side="left")
+        ttk.Spinbox(rec, from_=1, to=500, width=5, textvariable=rec_max
+                    ).pack(side="left", padx=4)
+        ttk.Label(rec, text="(~10 s each with subfinder)", foreground="#888"
+                  ).pack(side="left")
+
         self.outputs["sub"] = self._make_output(tab)
 
     def _ext_widgets(self, parent, hint):
@@ -1744,6 +1761,15 @@ class GhostReconGUI:
         if not hasattr(self, "use_amass"):
             self.use_amass = tk.BooleanVar(value=False)
         return self.use_amass
+
+    def _recurse_vars(self):
+        """Shared recursive-enumeration settings (Subdomains tab + One-Stop):
+        (enabled, depth, max subdomains enumerated per round)."""
+        if not hasattr(self, "sub_recurse"):
+            self.sub_recurse = tk.BooleanVar(value=True)
+            self.sub_recurse_depth = tk.IntVar(value=2)
+            self.sub_recurse_max = tk.IntVar(value=30)
+        return self.sub_recurse, self.sub_recurse_depth, self.sub_recurse_max
 
     # --- Tab: Live Hosts -------------------------------------------------- #
     def _build_livehost_tab(self):
@@ -3760,7 +3786,11 @@ class GhostReconGUI:
         found |= self._vt_subdomains(domain, outdir, w)
         found |= self._shodan_subdomains(domain, outdir, w)
 
-        subs = sorted(s for s in found if in_domain(s, domain))
+        found = {s for s in found if in_domain(s, domain)}
+        if self._recurse_vars()[0].get() and not self.stop_requested:
+            found |= self._recurse_subdomains(domain, found, outdir, w)
+
+        subs = sorted(found)
         combined = os.path.join(outdir, "subdomains.txt")
         with open(combined, "w") as f:
             f.write("\n".join(subs) + ("\n" if subs else ""))
@@ -3770,6 +3800,80 @@ class GhostReconGUI:
         self.append(w, "\n".join(subs) + "\n")
         self.append(w, f"\n[+] Saved to {combined}\n")
         self.update_status(f"Done. {len(subs)} subdomains. Saved in {outdir}")
+
+    @staticmethod
+    def _pick_parents(domain, known, done, cap):
+        """Choose which subdomains to enumerate as roots next. Names that
+        already have children are the most likely to hide more, then names
+        closest to the apex. Implied parents count too: a.dev.x.com makes
+        dev.x.com a root even if dev.x.com itself was never returned (it is
+        only used as a root, not added to the results)."""
+        from collections import Counter
+        kids = Counter()
+        for n in known:
+            parts = n.split(".")
+            for i in range(1, len(parts)):
+                anc = ".".join(parts[i:])
+                if anc == domain or not in_domain(anc, domain):
+                    break
+                kids[anc] += 1
+        pool = [c for c in (set(known) | set(kids)) - set(done)
+                if c != domain and not c.split(".")[0].startswith(("_", "*"))]
+        pool.sort(key=lambda c: (-kids[c], c.count("."), c))
+        return pool[:cap]
+
+    def _recurse_subdomains(self, domain, found, outdir, w):
+        """Recursive pass: feed found subdomains back into subfinder/subfaster
+        as roots. Many passive sources only return names one level below the
+        domain they're asked about (or truncate long lists), so querying
+        dev.example.com directly surfaces app.dev.example.com. Returns the
+        names this pass added."""
+        _on, depth_v, max_v = self._recurse_vars()
+        try:
+            depth = min(3, max(1, int(depth_v.get())))
+            cap = max(1, int(max_v.get()))
+        except (tk.TclError, ValueError):
+            depth, cap = 2, 30
+        tools = [t for t in ("subfaster", "subfinder") if self.has_tool(t)]
+        if not tools:
+            self.append(w, "[!] Recursive pass needs subfinder or subfaster — skipping.\n")
+            return set()
+        known, done, added = set(found), {domain}, set()
+        for rnd in range(1, depth + 1):
+            if self.stop_requested:
+                break
+            parents = self._pick_parents(domain, known, done, cap)
+            if not parents:
+                break
+            done |= set(parents)
+            pfile = os.path.join(outdir, f"recurse{rnd}_roots.txt")
+            with open(pfile, "w") as f:
+                f.write("\n".join(parents) + "\n")
+            self.append(w, f"\n[*] Recursive pass {rnd}/{depth}: enumerating "
+                           f"{len(parents)} subdomain(s) as roots -> {pfile}\n")
+            got = set()
+            for t in tools:
+                if self.stop_requested:
+                    break
+                self.update_status(f"Recursive pass {rnd}/{depth}: {t} on "
+                                   f"{len(parents)} subdomain(s) ...")
+                out = os.path.join(outdir, f"recurse{rnd}_{t}.txt")
+                cmd = [t, "-dL", pfile, "-silent", "-o", out]
+                if t == "subfinder":
+                    # per-source timeout: same results in ~1/3 of the time
+                    cmd += ["-timeout", "10"]
+                self.run_stream(cmd, w)
+                got |= self._read_lines(out)
+            fresh = {s for s in got if in_domain(s, domain)} - known
+            known |= fresh
+            added |= fresh
+            self.append(w, f"[+] Recursive pass {rnd}: {len(fresh)} new name(s)\n")
+            if not fresh:
+                break
+        if added:
+            self.append(w, f"[+] Recursion added {len(added)} name(s) the first pass "
+                           "missed.\n")
+        return added
 
     def _parse_crtsh(self, json_path, domain):
         import json
