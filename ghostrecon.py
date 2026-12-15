@@ -146,10 +146,19 @@ def host_from_identifier(value):
     return None
 
 
-def scope_pattern(host):
-    """Compile a scope host/wildcard into a regex matching it and its subdomains."""
-    base = host[2:] if host.startswith("*.") else host
-    return re.compile(r'^(?:[A-Za-z0-9_-]+\.)*' + re.escape(base) + r'$', re.I)
+def scope_pattern(host, subdomains=None):
+    """Compile a scope host/wildcard into a regex.
+
+    '*.example.com' matches example.com and every subdomain. A plain host
+    ('app.example.com') matches only itself unless subdomains=True: an exact
+    scope entry doesn't put dev.app.example.com in scope. Out-of-scope entries
+    pass subdomains=True so exclusions stay conservative."""
+    wildcard = host.startswith("*.")
+    base = host[2:] if wildcard else host
+    if subdomains is None:
+        subdomains = wildcard
+    prefix = r'(?:[A-Za-z0-9_-]+\.)*' if subdomains else ''
+    return re.compile(r'^' + prefix + re.escape(base) + r'$', re.I)
 
 
 def _rows_from_json(data):
@@ -412,9 +421,14 @@ def extract_js_secrets(text):
 PROXY_FLAG = {
     "httpx": "-http-proxy", "katana": "-proxy", "nuclei": "-proxy",
     "dnsx": "-proxy", "naabu": "-proxy", "ffuf": "-x",
-    "wpscan": "--proxy", "nikto": "-useproxy", "kr": "--proxy",
+    "wpscan": "--proxy", "nikto": "-useproxy",
     "sqlmap": "--proxy", "dalfox": "--proxy", "crlfuzz": "-x",
 }
+# These only speak SOCKS5: an http:// (Burp) proxy makes dnsx exit with
+# "unknown scheme: http" and makes naabu silently report zero open ports, so
+# they only get the proxy when it is a socks5 one. naabu wants bare host:port.
+SOCKS_ONLY = {"dnsx", "naabu"}
+# kiterunner (kr) has no proxy option at all.
 # Requests/sec cap per tool (0/unset = no cap). ffuf/dirb carry their own in the
 # Dir Busting tab, so they're injected there, not globally.
 RATE_FLAG = {
@@ -530,10 +544,7 @@ class GhostReconGUI:
         self._scope_checked = {}       # tree iid -> bool
 
         # Make sure go/pip user bin dirs are visible so freshly-installed tools resolve
-        for p in ("~/go/bin", "~/.local/bin"):
-            p = os.path.expanduser(p)
-            if os.path.isdir(p) and p not in os.environ.get("PATH", ""):
-                os.environ["PATH"] = p + os.pathsep + os.environ.get("PATH", "")
+        self._ensure_user_bin_path()
 
         self.style = ttk.Style()
         self._build_menu()
@@ -627,7 +638,12 @@ class GhostReconGUI:
         cmd = list(cmd)
         proxy = self._proxy_url()
         if proxy and tool in PROXY_FLAG:
-            cmd += [PROXY_FLAG[tool], proxy]
+            if tool not in SOCKS_ONLY:
+                cmd += [PROXY_FLAG[tool], proxy]
+            elif re.match(r'^socks5h?://', proxy, re.I):
+                cmd += [PROXY_FLAG[tool],
+                        re.sub(r'^socks5h?://', '', proxy, flags=re.I)
+                        if tool == "naabu" else proxy]
         rate = self.gopts["rate"]
         if rate and tool in RATE_FLAG:
             cmd += [RATE_FLAG[tool], str(rate)]
@@ -698,7 +714,8 @@ class GhostReconGUI:
                                                     sticky="ew", padx=4)
         row += 1
         ttk.Label(frm, text="Burp default is http://127.0.0.1:8080. Applies to httpx, "
-                            "katana, nuclei,\nffuf, naabu, dnsx, wpscan, nikto.",
+                            "katana, nuclei, ffuf, dirb,\nwpscan, nikto, sqlmap, dalfox, "
+                            "curl probes. naabu/dnsx only use a socks5:// proxy.",
                   foreground=t["tab_fg"]).grid(row=row, column=0, columnspan=3,
                                                sticky="w", pady=(0, 4))
         row += 1
@@ -822,7 +839,10 @@ class GhostReconGUI:
         btns.grid(row=row, column=0, columnspan=3, sticky="e", pady=(8, 0))
 
         def save():
-            rate_val = rate.get() if str(rate.get()).isdigit() else 0
+            try:   # IntVar.get() raises on blank/non-numeric spinbox text
+                rate_val = int(rate.get())
+            except (tk.TclError, ValueError):
+                rate_val = 0
             px = proxy_url.get().strip()
             if proxy_on.get() and not re.match(r'^(https?|socks5h?)://', px, re.I):
                 messagebox.showwarning("Proxy", "Proxy URL must start with http://, "
@@ -942,7 +962,8 @@ class GhostReconGUI:
         return text
 
     # --- Tab: Scope ------------------------------------------------------- #
-    STAGE_TARGETS = ["1. Subdomains", "2. Live Hosts", "3. URLs",
+    # Must match the notebook tab labels exactly: _select_tab() looks them up.
+    STAGE_TARGETS = ["1. Subdomains", "2. Live Hosts", "3. URLs & Patterns",
                      "4. Ports", "5. Vulnerabilities", "6. Dir Busting"]
 
     def _build_scope_tab(self):
@@ -1037,8 +1058,8 @@ class GhostReconGUI:
         self.scope["file"] = path
         self.scope["in_pats"] = [scope_pattern(e["host"]) for e in entries
                                  if e["scope"] == "in"]
-        self.scope["out_pats"] = [scope_pattern(e["host"]) for e in entries
-                                  if e["scope"] == "out"]
+        self.scope["out_pats"] = [scope_pattern(e["host"], subdomains=True)
+                                  for e in entries if e["scope"] == "out"]
         self._scope_checked = {}
         n_in = sum(1 for e in entries if e["scope"] == "in")
         self.scope_label.config(text=f"{os.path.basename(path)} — {len(entries)} targets, "
@@ -1110,7 +1131,7 @@ class GhostReconGUI:
         widget_map = {
             "1. Subdomains": ("entry", "domain_entry"),
             "2. Live Hosts": ("text", "hosts_input"),
-            "3. URLs": ("entry", "url_entry"),
+            "3. URLs & Patterns": ("entry", "url_entry"),
             "4. Ports": ("entry", "port_entry"),
             "5. Vulnerabilities": ("text", "vuln_input"),
             "6. Dir Busting": ("text", "dirbust_input"),
@@ -1592,7 +1613,7 @@ class GhostReconGUI:
         ("takeover",     "Subdomain takeover (dnsx · subzy)",       True),
         ("cors",         "CORS misconfig (corsy)",                  True),
         ("crlf",         "CRLF injection (crlfuzz)",                True),
-        ("openredirect", "Open redirect (OpenRedireX)",             True),
+        ("openredirect", "Open redirect (built-in scanner)",        True),
         ("exposure",     "Exposed files (.env · .git · backups)",   True),
         ("screenshots",  "Screenshots (gowitness)",                 False),
         ("dirbust",      "Directory busting (dirb / ffuf)",         False),
@@ -2194,6 +2215,9 @@ class GhostReconGUI:
             "hosts_input", "vuln_input", "dirbust_input", "live_feed",
             "js_input", "takeover_input", "params_input", "bypass_input",
             "nikto_input", "api_input", "notes_text", "shots_input")]
+        if hasattr(self, "notebook"):
+            extra_inputs += [wdg for wdg in self._find_inputs(self.notebook)
+                             if isinstance(wdg, tk.Text)]
         for widget in list(getattr(self, "outputs", {}).values()) + extra_inputs:
             if widget is not None:
                 widget.configure(bg=t["text_bg"], fg=t["text_fg"],
@@ -2299,7 +2323,7 @@ class GhostReconGUI:
         if self._on_notes_tab():
             return self._notes_export()
         w = self._active_widget()
-        content = w.get("1.0", tk.END).strip()
+        content = w.get("1.0", tk.END).strip() if w else ""
         if not content:
             messagebox.showinfo("Save", "No output to save.")
             return
@@ -2440,7 +2464,6 @@ class GhostReconGUI:
         "dalfox": "https://github.com/hahwul/dalfox",
         "corsy": "https://github.com/s0md3v/Corsy",
         "crlfuzz": "https://github.com/dwisiswant0/crlfuzz",
-        "openredirex": "https://github.com/devanshbatham/OpenRedireX",
         "gitleaks": "https://github.com/gitleaks/gitleaks",
         "trufflehog": "https://github.com/trufflesecurity/trufflehog",
         "gowitness": "https://github.com/sensepost/gowitness",
@@ -2482,10 +2505,6 @@ class GhostReconGUI:
         "corsy":     ("pip", GR_PYTOOL_INSTALL.format(
                         repo="https://github.com/s0md3v/Corsy", name="Corsy",
                         deps="requests", cmd="corsy", entry="Corsy/corsy.py")),
-        "openredirex": ("pip", GR_PYTOOL_INSTALL.format(
-                        repo="https://github.com/devanshbatham/OpenRedireX",
-                        name="OpenRedireX", deps="aiohttp tqdm", cmd="openredirex",
-                        entry="OpenRedireX/openredirex.py")),
         # trufflehog can't `go install` (replace directives); fetch the release binary.
         "trufflehog": ("pip", GR_TRUFFLEHOG_INSTALL),
     }
@@ -2502,9 +2521,11 @@ class GhostReconGUI:
     _pd_httpx_cache = None  # None = unchecked, False = none found, str = path
 
     def pd_httpx_path(self):
-        """Resolve ProjectDiscovery's httpx, skipping the Python httpx CLI shadow."""
-        if self._pd_httpx_cache is not None:
-            return self._pd_httpx_cache or None
+        """Resolve ProjectDiscovery's httpx, skipping the Python httpx CLI shadow.
+        Only a found path is cached: caching "not found" would keep httpx
+        reported missing for the rest of the session after installing it."""
+        if self._pd_httpx_cache:
+            return self._pd_httpx_cache
         candidates = [
             os.path.expanduser("~/go/bin/httpx"),
             os.path.expanduser("~/.local/bin/httpx"),
@@ -2524,7 +2545,6 @@ class GhostReconGUI:
             if "no such option" not in blob and "usage: httpx [options]" not in blob:
                 self._pd_httpx_cache = path
                 return path
-        self._pd_httpx_cache = False
         return None
 
     GF_PATTERNS_REPO = "https://github.com/1ndianl33t/Gf-Patterns.git"
@@ -2573,15 +2593,32 @@ class GhostReconGUI:
 
     def check_dependencies(self, initial=False):
         missing = {t: u for t, u in self.TOOLS.items() if not self.has_tool(t)}
-        if not missing:
+        required = {t: u for t, u in missing.items() if t not in self.OPTIONAL_TOOLS}
+        optional = sorted(t for t in missing if t in self.OPTIONAL_TOOLS)
+        if not required:
             if not initial:
-                messagebox.showinfo("Dependencies", "All tools found in PATH.")
-            self.update_status("All dependencies present.")
+                messagebox.showinfo("Dependencies", "All tools found in PATH." + (
+                    f"\n\nOptional, not installed: {', '.join(optional)}"
+                    if optional else ""))
+            self.update_status("All required dependencies present.")
             return
         msg = "Tools not found in PATH (modules needing them will be skipped):\n\n" + \
-            "\n".join(f"• {t}  ({u})" for t, u in missing.items())
+            "\n".join(f"• {t}  ({u})" for t, u in required.items())
+        if optional:
+            msg += f"\n\nOptional, not installed: {', '.join(optional)}"
         messagebox.showwarning("Missing Dependencies", msg)
-        self.update_status(f"{len(missing)} tool(s) missing.")
+        self.update_status(f"{len(required)} tool(s) missing.")
+
+    @staticmethod
+    def _ensure_user_bin_path():
+        """Put ~/go/bin and ~/.local/bin on PATH. At startup they're only added
+        if they already exist, so on a fresh box the first `go install` /
+        `pipx install` creates them after the fact and the new tool would
+        otherwise look "not found after install"."""
+        for p in ("~/go/bin", "~/.local/bin"):
+            p = os.path.expanduser(p)
+            if os.path.isdir(p) and p not in os.environ.get("PATH", "").split(os.pathsep):
+                os.environ["PATH"] = p + os.pathsep + os.environ.get("PATH", "")
 
     # ------------------------------------------------------------------ #
     # Settings: auto-install missing tools  (+ self-healing diagnostics)
@@ -2814,6 +2851,7 @@ class GhostReconGUI:
             append(f"\n=== Installing {name} ===\n$ {runcmd}\n")
             captured = []
             stream(runcmd, captured)
+            self._ensure_user_bin_path()
             if self.has_tool(name):
                 append(f"[OK] {name} installed.\n")
                 self._install_failures.pop(name, None)
@@ -3487,6 +3525,9 @@ class GhostReconGUI:
             messagebox.showwarning("Input", "Enter a valid URL or domain, e.g. "
                                             "https://example.com or example.com")
             return
+        if not self.scope_filter([bare], self.ro_output):
+            messagebox.showwarning("Scope", f"{bare} is out of scope.")
+            return
         if self.os_stage_vars["dirbust"].get():
             try:
                 self._parse_extensions(self.db_extensions.get())
@@ -3567,10 +3608,14 @@ class GhostReconGUI:
         bare, target_url, apex, lim = (ctx["bare"], ctx["target_url"],
                                        ctx["apex"], ctx["lim"])
         st = self.state
-        live_urls = st.get("live_urls") or []
-        live_hosts = st.get("live_hosts") or []
-        urls = st.get("urls") or []
-        subs = st.get("subdomains") or []
+        # The per-stage runners don't check scope themselves (their Start
+        # buttons do), and subdomain enumeration runs on the apex, so filter
+        # every list handed to an active stage here.
+        sf = lambda items: self.scope_filter(items, self.ro_output)
+        live_urls = sf(st.get("live_urls") or [])
+        live_hosts = sf(st.get("live_hosts") or [])
+        urls = sf(st.get("urls") or [])
+        subs = sf(st.get("subdomains") or [])
         param_urls = [u for u in urls if "?" in u]
         web = live_urls or [target_url]
 
@@ -3584,7 +3629,9 @@ class GhostReconGUI:
         elif key == "urls":
             self.run_url_recon(target_url, bare)
         elif key == "ports":
-            for h in (live_hosts or [bare])[:lim]:
+            # live_hosts can carry a :port from httpx; port scanners want the host
+            hosts = list(dict.fromkeys(h.split(":")[0] for h in (live_hosts or [bare])))
+            for h in hosts[:lim]:
                 if self.stop_requested:
                     break
                 self.run_port_scan(h)
@@ -3608,7 +3655,7 @@ class GhostReconGUI:
             cfg = self._oneshot_dirbust_cfg()
             if cfg is None:
                 self.append(self.ro_output,
-                            "[skip] no dirb/ffuf + wordlist configured "
+                            "    no dirb/ffuf + wordlist configured "
                             "(set one in the Dir Busting tab).\n")
                 return "skip"
             self.run_dirbust((live_urls or [target_url])[:lim], cfg)
@@ -3802,7 +3849,9 @@ class GhostReconGUI:
                     data = json.load(f)
             except Exception:
                 break
-            if isinstance(data, dict) and data.get("error"):
+            if not isinstance(data, dict):
+                break
+            if data.get("error"):
                 self.append(w, "[!] VirusTotal: "
                                f"{data['error'].get('message', 'error')}\n")
                 return names
@@ -3964,7 +4013,8 @@ class GhostReconGUI:
             else:
                 self.update_status(f"Filtering for {pattern} ...")
                 out = os.path.join(outdir, f"{pattern}.txt")
-                cmd = f"cat {combined} | gf {pattern} | uro | tee {out}"
+                cmd = (f"cat {shlex.quote(combined)} | gf {shlex.quote(pattern)} "
+                       f"| uro | tee {shlex.quote(out)}")
                 self.append(w, f"\n--- gf {pattern} results ---\n")
                 self.run_stream(cmd, w, shell=True)
                 if not os.path.exists(out) or os.path.getsize(out) == 0:
@@ -4257,6 +4307,16 @@ class GhostReconGUI:
                     cmd += ["-z", str(max(1, 1000 // rate))]
                 if cfg["ua"]:
                     cmd += ["-a", cfg["ua"]]
+                # Global Burp proxy + headers, same as ffuf gets.
+                if self._proxy_url():
+                    if re.match(r'^https?://', self._proxy_url(), re.I):
+                        cmd += ["-p", self._proxy_url()]
+                    else:
+                        self.append(w, "[*] dirb can't use a SOCKS proxy; "
+                                       "its traffic won't be proxied.\n")
+                for h in self._all_headers():
+                    if not (cfg["ua"] and h.lower().startswith("user-agent:")):
+                        cmd += ["-H", h]
                 self._feed_begin("dirb", base, self._count_words(wls["dirb"]))
                 # dirb block-buffers stdout into a pipe; force line buffering
                 if shutil.which("stdbuf"):
@@ -4291,6 +4351,9 @@ class GhostReconGUI:
         both = sum(1 for e in rows if len(e["sources"]) > 1)
 
         def fill():
+            # start_dirbust clears the table, but One-Stop calls run_dirbust
+            # directly, so clear here too or rows pile up run after run.
+            self.dirbust_tree.delete(*self.dirbust_tree.get_children())
             for e in rows:
                 src = sorted(e["sources"])
                 self.dirbust_tree.insert("", tk.END, values=(
@@ -4778,8 +4841,14 @@ class GhostReconGUI:
     def _curl_probe(self, url, extra_headers=None, method="GET", resolve=None):
         """curl returning (status, size) for url, honouring global proxy/headers.
         Returns (None, None) on error."""
-        cmd = ["curl", "-s", "-k", "-o", "/dev/null", "-w", "%{http_code} %{size_download}",
-               "--max-time", "12", "-X", method]
+        # --path-as-is: without it curl collapses /./ and /../ before sending,
+        # so bypass mutations like /admin/. or //admin/.. never hit the wire.
+        # -g: don't treat [] {} in a URL as curl globs.
+        cmd = ["curl", "-s", "-k", "-g", "--path-as-is", "-o", "/dev/null",
+               "-w", "%{http_code} %{size_download}", "--max-time", "12"]
+        # -X HEAD makes curl wait for a body that never comes (hangs until
+        # --max-time on keep-alive servers); -I is the real HEAD request.
+        cmd += ["-I"] if method == "HEAD" else ["-X", method]
         if self._proxy_url():
             cmd += ["-x", self._proxy_url()]
         for h in self._all_headers():
@@ -4811,7 +4880,7 @@ class GhostReconGUI:
         outdir = self.state["outdir"] or self._new_outdir(
             re.sub(r'^https?://', '', items[0]).split("/")[0])
         js_urls = [u for u in items if re.search(r'\.js(\?|$)', u, re.I)]
-        hosts = [u for u in items if u not in js_urls]
+        hosts = self.scope_filter([u for u in items if u not in js_urls], w)
         if hosts and self.js_crawl.get() and self.has_tool("katana"):
             self.append(w, f"[*] Crawling {len(hosts)} host(s) with katana for .js URLs ...\n")
             for h in hosts:
@@ -4823,7 +4892,7 @@ class GhostReconGUI:
                 js_urls += [ln.strip() for ln in lines if re.search(r'\.js(\?|$)', ln, re.I)]
         elif hosts and not self.has_tool("katana"):
             self.append(w, "[!] katana not installed; treating all inputs as JS URLs.\n")
-            js_urls = items
+            js_urls += hosts
         js_urls = sorted(set(js_urls))
         if not js_urls:
             self.append(w, "[!] No .js URLs found to analyze.\n")
@@ -4955,7 +5024,8 @@ class GhostReconGUI:
             did = True
             self.append(w, "\n=== nuclei takeover templates ===\n")
             self.run_stream(self.augment(
-                ["nuclei", "-l", infile, "-tags", "takeover", "-silent"], "nuclei"),
+                ["nuclei", "-l", infile, "-tags", "takeover", "-silent"]
+                + self.nuclei_oob_args(), "nuclei"),
                 w, outfile=os.path.join(outdir, "takeover_nuclei.txt"))
         if did:
             self.append(w, f"\n[+] Takeover checks done -> {outdir}\n")
@@ -4984,8 +5054,7 @@ class GhostReconGUI:
                "-m", self.params_method.get(),
                "-t", str(max(1, self.params_threads.get()))]
         if self.gopts["rate"]:
-            # arjun has no req/s flag; -d adds a per-request delay instead.
-            cmd += ["-d", str(round(1.0 / self.gopts["rate"], 2))]
+            cmd += ["--rate-limit", str(self.gopts["rate"])]
         if self._proxy_url():
             self.append(w, "[*] Note: arjun has no proxy option; its traffic won't "
                            "go through Burp.\n")
@@ -5365,16 +5434,22 @@ class GhostReconGUI:
         with open(infile, "w") as f:
             f.write("\n".join(targets) + "\n")
         out = os.path.join(outdir, "kiterunner.txt")
-        cmd = ["kr", "scan", infile, "-o", "text",
+        # `kr scan -w` only reads .kite/.json route files; a plain .txt
+        # wordlist has to go through `kr brute` instead.
+        plain = bool(not an and not wl.lower().endswith((".kite", ".json")))
+        cmd = ["kr", "brute" if plain else "scan", infile, "-o", "text",
                "-d", str(max(1, self.api_depth.get())),
                "-x", str(max(1, self.api_conns.get()))]
         if an:
             cmd += ["-A", an]      # named Assetnote wordlist (auto-downloads)
         else:
-            cmd += ["-w", wl]      # local .kite or .txt
+            cmd += ["-w", wl]      # local .kite (scan) or .txt (brute)
         if self.gopts["rate"]:     # kr throttles by delay, not req/s
             cmd += ["--delay", f"{max(1, int(1000 / self.gopts['rate']))}ms"]
-        cmd = self.augment(cmd, "kr")   # proxy + headers
+        if self._proxy_url():
+            self.append(w, "[*] Note: kiterunner has no proxy option; its traffic "
+                           "won't go through Burp.\n")
+        cmd = self.augment(cmd, "kr")   # headers
         self.update_status(f"kiterunner on {len(targets)} host(s) ...")
         self.append(w, f"[*] Scanning {len(targets)} host(s) with "
                        f"{'Assetnote ' + an if an else os.path.basename(wl)}\n")
@@ -5915,6 +5990,25 @@ class GhostReconGUI:
             return True
         return bool(self.scope_filter([host], w))
 
+    def _scope_filter_file(self, path, w):
+        """Scope-filter a URL-per-line file that a tool reads itself (sqlmap -m,
+        lfimap -F, dalfox file), which would otherwise bypass enforcement.
+        Returns the path to pass on (a filtered temp copy if anything was
+        dropped), or None if nothing in it is in scope."""
+        if not (self.scope_enforce.get() and self.scope["in_pats"]):
+            return path
+        try:
+            with open(path, errors="replace") as f:
+                lines = [ln.strip() for ln in f
+                         if ln.strip() and not ln.lstrip().startswith("#")]
+        except OSError as e:
+            self.append(w, f"[!] Could not read {path}: {e}\n")
+            return None
+        kept = self.scope_filter(lines, w)
+        if not kept:
+            return None
+        return path if len(kept) == len(lines) else self._tmp_list(kept)
+
     # ---- shared analysis helpers ---- #
     def _http_capture(self, url, timeout=12):
         """Return (status_code, headers+body lowercased) for a single request,
@@ -6151,6 +6245,10 @@ class GhostReconGUI:
         if reqfile:
             cmd += ["-r", reqfile]
         elif bulk:
+            bulk = self._scope_filter_file(bulk, w)
+            if not bulk:
+                self.append(w, "[scope] No in-scope URLs in the bulk file — aborting.\n")
+                return
             cmd += ["-m", bulk]
         else:
             cmd += ["-u", an_url]
@@ -6371,6 +6469,10 @@ class GhostReconGUI:
             if parsed:
                 host = parsed["host"]
         elif urlfile:
+            urlfile = self._scope_filter_file(urlfile, w)
+            if not urlfile:
+                self.append(w, "[scope] No in-scope URLs in the URL list — aborting.\n")
+                return
             cmd += ["-F", urlfile]
         else:
             tgt = url if url.startswith("http") else "http://" + url
@@ -6502,6 +6604,13 @@ class GhostReconGUI:
             return
         self._launch(self.run_dalfox, self.outputs["dalfox"], ())
 
+    def _dalfox_v3(self):
+        """dalfox 3.x (Rust rewrite) replaced `dalfox url|file ... -w N` with
+        `dalfox scan [-i file] ... --workers N`; the old syntax errors out."""
+        _rc, out = self._sh(["dalfox", "--version"], timeout=10)
+        m = re.search(r'dalfox\s+v?(\d+)\.\d+', out, re.I)
+        return bool(m and int(m.group(1)) >= 3)
+
     def run_dalfox(self):
         w = self.outputs["dalfox"]
         if not self.require(w, "dalfox"):
@@ -6509,19 +6618,25 @@ class GhostReconGUI:
         f = self.dalfox_file.get().strip()
         url = self.dalfox_url.get().strip()
         host = ""
-        cmd = ["dalfox"]
+        v3 = self._dalfox_v3()
+        cmd = ["dalfox"] + (["scan"] if v3 else [])
         if f:
-            cmd += ["file", f]
+            f = self._scope_filter_file(f, w)
+            if not f:
+                self.append(w, "[scope] No in-scope URLs in the URL list — aborting.\n")
+                return
+            cmd += ["-i", "file", f] if v3 else ["file", f]
         else:
             tgt = url if url.startswith("http") else "http://" + url
-            cmd += ["url", tgt]
+            cmd += [tgt] if v3 else ["url", tgt]
             host = urlsplit(tgt).hostname or ""
         if host and not self._active_scope_ok(host, w):
             self.append(w, f"[scope] {host} is out of scope — aborting.\n")
             return
         outdir = self.state["outdir"] or self._new_outdir(host or "dalfox")
         out = os.path.join(outdir, "dalfox.txt")
-        cmd += ["-w", str(self.dalfox_workers.get()), "--no-color", "-o", out]
+        cmd += ["--workers" if v3 else "-w", str(self.dalfox_workers.get()),
+                "--no-color", "-o", out]
         if self.dalfox_method.get() == "POST":
             cmd += ["-X", "POST"]
         data = self.dalfox_data.get().strip()
@@ -6735,7 +6850,7 @@ class GhostReconGUI:
 
     def _fuzzify_urls(self, urls):
         """Produce FUZZ-marked URLs: one per existing param, else per common
-        redirect param. openredirex swaps FUZZ for each payload."""
+        redirect param. run_openredirect swaps FUZZ for each payload."""
         out = []
         for u in urls:
             if "FUZZ" in u:
@@ -6848,13 +6963,21 @@ class GhostReconGUI:
                        f"= {total} request(s)\n\n")
         self.update_status(f"Open redirect: 0/{total} ...")
 
+        # Only a redirect to a host the payload controls proves the bug. Any
+        # other cross-host 3xx (app.x.com -> sso.x.com/login, or a CDN) is
+        # normal behaviour and was being reported as [VULN].
+        controlled = {attacker.lower(), "google.com"}
+
         def probe(job):
             test_url, thost, _payload = job
             if self.stop_requested:
                 return None
             code, redir = self._redirect_probe(test_url)
-            off, _rhost = self._is_offsite(thost, redir) if code.startswith("3") \
-                else (False, "")
+            off = False
+            if code.startswith("3"):
+                off, rhost = self._is_offsite(thost, redir)
+                off = off and any(rhost == c or rhost.endswith("." + c)
+                                  for c in controlled)
             return (test_url, code, redir, off)
 
         hits, log_lines, done = [], [], 0
@@ -7020,12 +7143,15 @@ class GhostReconGUI:
                                        f"returned cloud metadata!\n")
         self.append(w, f"[*] Sent {probes} injected probe(s); waiting for callbacks ...\n")
         for _ in range(12):      # ~6s grace, interruptible
-            if self.stop_requested or (srv and hits):
-                pass
+            if self.stop_requested:
+                break
             time.sleep(0.5)
         confirmed = []
-        for tok in sorted(hits):
-            u, k = token_map.get(tok, ("?", "?"))
+        # Only our own tokens count: the listener binds 0.0.0.0, so any stray
+        # request (a scanner, a browser, /favicon.ico) would otherwise show up
+        # as "[SSRF CONFIRMED] ?".
+        for tok in sorted(t for t in hits if t in token_map):
+            u, k = token_map[tok]
             confirmed.append((u, k))
             self.append(w, f"  [SSRF CONFIRMED] {u}  param '{k}'  (callback {tok})\n")
         if srv:
