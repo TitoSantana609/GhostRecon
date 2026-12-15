@@ -3786,6 +3786,9 @@ class GhostReconGUI:
         found |= self._vt_subdomains(domain, outdir, w)
         found |= self._shodan_subdomains(domain, outdir, w)
 
+        # Some sources (VirusTotal) return wildcard records like
+        # '*.example.com'; that's not a host. Its base name is kept instead.
+        found = {s[2:] if s.startswith("*.") else s for s in found}
         found = {s for s in found if in_domain(s, domain)}
         if self._recurse_vars()[0].get() and not self.stop_requested:
             found |= self._recurse_subdomains(domain, found, outdir, w)
@@ -3819,7 +3822,10 @@ class GhostReconGUI:
                 kids[anc] += 1
         pool = [c for c in (set(known) | set(kids)) - set(done)
                 if c != domain and not c.split(".")[0].startswith(("_", "*"))]
-        pool.sort(key=lambda c: (-kids[c], c.count("."), c))
+        def junk(c):   # 0030040c4264..., 018249: hashes/ids, unlikely parents
+            label = c.split(".")[0]
+            return len(label) > 20 or sum(ch.isdigit() for ch in label) > len(label) / 2
+        pool.sort(key=lambda c: (-kids[c], junk(c), c.count("."), c))
         return pool[:cap]
 
     def _recurse_subdomains(self, domain, found, outdir, w):
