@@ -508,10 +508,60 @@ THEMES = {
 }
 
 
+def make_ghost_icon(master, n=64):
+    """Draw a small ghost as a PhotoImage (no image file needed).
+
+    Shape: round head, straight sides, three scalloped tails, two eyes.
+    A dark outline keeps it visible on both light and dark panels.
+    """
+    import math
+    BODY, EDGE, EYE = "#eef3fa", "#1b2330", "#1b2330"
+
+    def inside(x, y):                       # x, y normalised to 0..1
+        if (x - 0.5) ** 2 + (y - 0.42) ** 2 <= 0.36 ** 2:
+            return True                     # head
+        if 0.14 <= x <= 0.86 and 0.42 <= y:
+            t = (x - 0.14) / 0.72           # three bumps along the hem
+            return y <= 0.84 + 0.10 * abs(math.sin(3 * math.pi * t))
+        return False
+
+    def eye(x, y):
+        return any(((x - cx) / 0.075) ** 2 + ((y - 0.42) / 0.11) ** 2 <= 1
+                   for cx in (0.37, 0.63))
+
+    c = lambda i: (i + 0.5) / n
+    mask = [[inside(c(i), c(j)) for i in range(n)] for j in range(n)]
+    img = tk.PhotoImage(master=master, width=n, height=n)
+    for j in range(n):
+        row = []
+        for i in range(n):
+            if not mask[j][i]:
+                row.append(None)
+                continue
+            edge = any(not (0 <= j + dj < n and 0 <= i + di < n
+                            and mask[j + dj][i + di])
+                       for dj, di in ((-1, 0), (1, 0), (0, -1), (0, 1)))
+            row.append(EDGE if edge else EYE if eye(c(i), c(j)) else BODY)
+        i = 0                               # write runs of one colour at a time
+        while i < n:
+            k = i
+            while k < n and row[k] == row[i]:
+                k += 1
+            if row[i]:
+                img.put(row[i], to=(i, j, k, j + 1))
+            i = k
+    return img
+
+
 class GhostReconGUI:
     def __init__(self, master):
         self.master = master
         master.title("GhostRecon — @TitoSantana00")
+        try:   # title-bar / taskbar icon; also inherited by every dialog
+            self._icons = [make_ghost_icon(master, s) for s in (64, 32, 16)]
+            master.iconphoto(True, *self._icons)
+        except tk.TclError:
+            pass
         master.geometry("1200x800")
         master.minsize(900, 640)
 
