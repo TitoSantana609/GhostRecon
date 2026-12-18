@@ -30,6 +30,7 @@ import time
 import shlex
 import socket
 import sqlite3
+import ipaddress
 from urllib.parse import urlsplit, parse_qsl, quote, urlencode
 
 try:
@@ -118,6 +119,20 @@ NON_WEB_HINT = re.compile(
 # package id, not a scannable host. (Kept deliberately narrow: "app", "io",
 # "dev", "me" etc. ARE common subdomains, so they're not treated as packages.)
 PACKAGE_PREFIX = {"com", "org", "net"}
+CIDR_RE = re.compile(r'^\d{1,3}(?:\.\d{1,3}){3}/\d{1,2}$')
+
+
+class _CidrPattern:
+    """Scope matcher for an IP range; same .match() interface as a regex."""
+
+    def __init__(self, cidr):
+        self.net = ipaddress.ip_network(cidr, strict=False)
+
+    def match(self, host):
+        try:
+            return ipaddress.ip_address(host) in self.net
+        except ValueError:
+            return False
 
 
 def host_from_identifier(value):
@@ -132,6 +147,11 @@ def host_from_identifier(value):
     v = value.strip().strip('"').strip()
     if not v or " " in v or NON_WEB_HINT.search(v):
         return None
+    if CIDR_RE.match(v):   # IP range: kept whole, matched with ipaddress
+        try:
+            return str(ipaddress.ip_network(v, strict=False))
+        except ValueError:
+            return None
     v = re.sub(r'^[a-zA-Z][a-zA-Z0-9+.-]*://', '', v)   # strip scheme
     v = v.split("/")[0].split("?")[0]                    # strip path/query
     v = v.rsplit(":", 1)[0] if re.search(r':\d+$', v) else v  # strip :port
@@ -153,6 +173,8 @@ def scope_pattern(host, subdomains=None):
     ('app.example.com') matches only itself unless subdomains=True: an exact
     scope entry doesn't put dev.app.example.com in scope. Out-of-scope entries
     pass subdomains=True so exclusions stay conservative."""
+    if "/" in host:
+        return _CidrPattern(host)
     wildcard = host.startswith("*.")
     base = host[2:] if wildcard else host
     if subdomains is None:
@@ -208,24 +230,33 @@ def parse_scope_file(path):
             rows = list(_rows_from_json(json.load(f)))
     elif ext == ".csv":
         import csv
+        id_names = ("identifier", "asset_identifier", "target", "url", "host",
+                    "domain", "asset", "name")
+        elig_names = ("eligible_for_submission", "in_scope", "eligible", "scope")
+        type_names = ("asset_type", "type")
         with open(path, newline="", errors="replace") as f:
-            sample = f.read(2048)
-            f.seek(0)
-            has_header = csv.Sniffer().has_header(sample) if sample.strip() else False
             reader = csv.reader(f)
-            header = [h.strip().lower() for h in next(reader, [])] if has_header else []
-            id_col = next((i for i, h in enumerate(header) if h in (
-                "identifier", "asset_identifier", "target", "url", "host",
-                "domain", "asset", "name")), 0)
-            elig_col = next((i for i, h in enumerate(header) if h in (
-                "eligible_for_submission", "in_scope", "eligible", "scope")), None)
-            if not has_header:
-                f.seek(0)
-                reader = csv.reader(f)
-            for parts in reader:
+            first = next(reader, [])
+            # csv.Sniffer().has_header() misses HackerOne exports (it said
+            # False for identifier,asset_type,eligible_for_submission), which
+            # silently dropped the eligibility column and put out-of-scope
+            # assets IN scope. A header is a first row naming a known column.
+            header = [h.strip().lower() for h in first]
+            has_header = any(h in id_names + elig_names + type_names for h in header)
+            id_col = next((i for i, h in enumerate(header) if h in id_names), 0)
+            elig_col = next((i for i, h in enumerate(header) if h in elig_names), None)
+            type_col = next((i for i, h in enumerate(header) if h in type_names), None)
+            body = list(reader) if has_header else [first] + list(reader)
+            for parts in body:
                 if not parts or not parts[id_col if id_col < len(parts) else 0].strip():
                     continue
                 raw = parts[id_col if id_col < len(parts) else 0]
+                # asset_type SOURCE_CODE / GOOGLE_PLAY_APP_ID etc.: not a web
+                # host even when the identifier looks like one (github.com/org)
+                if type_col is not None and type_col < len(parts) \
+                        and NON_WEB_HINT.search(parts[type_col]) \
+                        and not CIDR_RE.match(raw.strip()):
+                    continue
                 elig = True
                 if elig_col is not None and elig_col < len(parts):
                     elig = str(parts[elig_col]).strip().lower() not in (
@@ -288,6 +319,10 @@ DEFAULT_FILE_EXTS = (
     "json,log,conf,config,ini,env,cfg,"
     "key,pem,ppk,p12,pfx,kdbx"
 )
+
+
+KATANA_MEDIA_EXTS = ("png,jpg,jpeg,gif,svg,ico,webp,bmp,tif,tiff,css,woff,woff2,"
+                     "ttf,eot,otf,mp3,mp4,m4a,m4v,avi,mov,mkv,webm,wav,ogg,flv")
 
 
 def parse_file_exts(text):
@@ -3590,12 +3625,17 @@ class GhostReconGUI:
             # validated in start_oneshot before the pipeline launches
             "exts": self._parse_extensions(self.db_extensions.get()),
             "ext_bare": self.db_ext_bare.get(),
-            "fspec": {"mc": parse_ranges(FFUF_DEFAULT_MC), "fc": [], "fs": [],
-                      "fw": [], "fl": [], "fr": None, "ac": False},
+            # The Dir Busting tab's filters. This used to be hard-coded with
+            # auto-calibration OFF, so against a catch-all (soft-404) site
+            # One-Stop reported every word in the list (4459 on common.txt).
+            "fspec": self._dirbust_fspec(),
         }
 
     def start_oneshot(self):
-        raw = self.os_target.get().strip().lower()
+        raw = self.os_target.get().strip()
+        # lowercase the scheme + host only: URL paths are case-sensitive
+        m = re.match(r'^((?:https?://)?[^/]*)(.*)$', raw, re.I)
+        raw = m.group(1).lower() + m.group(2) if m else raw
         bare = re.sub(r'^https?://', '', raw).split("/")[0].split(":")[0]
         if not (raw and is_host(bare)):
             messagebox.showwarning("Input", "Enter a valid URL or domain, e.g. "
@@ -3610,6 +3650,11 @@ class GhostReconGUI:
             except ValueError as e:
                 messagebox.showwarning("Extensions", f"Invalid dir busting extension: {e}\n"
                                        "Use a comma-separated list like .aspx,.html")
+                return
+            try:
+                self._dirbust_fspec()
+            except ValueError as e:
+                messagebox.showwarning("ffuf filters", f"Dir Busting tab: {e}")
                 return
         if not any(v.get() for v in self.os_stage_vars.values()):
             messagebox.showwarning("Stages", "Select at least one stage to run.")
@@ -3626,7 +3671,9 @@ class GhostReconGUI:
         except (tk.TclError, ValueError):
             lim = 10
         self._new_outdir(bare)
-        ctx = {"bare": bare, "target_url": target_url, "apex": apex, "lim": lim}
+        hostport = re.sub(r'^https?://', '', raw).split("/")[0]
+        ctx = {"bare": bare, "target_url": target_url, "apex": apex, "lim": lim,
+               "hostport": hostport}
 
         enabled = [(k, lbl) for k, lbl, _d in self.ONESHOT_STAGES
                    if self.os_stage_vars[k].get()]
@@ -3700,7 +3747,8 @@ class GhostReconGUI:
                 return "skip"   # IP target: nothing to enumerate
             self.run_subdomains(apex)
         elif key == "livehosts":
-            hosts = sorted(set(subs) | {bare})
+            # keep an explicit :port (http://host:8080), or httpx only tries 80/443
+            hosts = sorted(set(subs) | {ctx["hostport"]})
             self.run_httpx(hosts)
         elif key == "urls":
             self.run_url_recon(target_url, bare)
@@ -4148,8 +4196,13 @@ class GhostReconGUI:
             self.update_status("Running katana ...")
             out = os.path.join(outdir, "katana.txt")
             url = target if target.startswith("http") else f"https://{bare}"
-            self.run_stream(self.augment(["katana", "-u", url, "-silent", "-jc"],
-                                         "katana"), w, outfile=out)
+            kcmd = ["katana", "-u", url, "-silent", "-jc"]
+            if self.extract_files.get():
+                # katana's default extension filter drops pdf/doc/xls/zip/...
+                # URLs, so "Extract files" never saw a crawled document. Keep
+                # filtering media only.
+                kcmd += ["-ndef", "-ef", KATANA_MEDIA_EXTS]
+            self.run_stream(self.augment(kcmd, "katana"), w, outfile=out)
             all_urls |= self._read_lines(out, lower=False)
 
         # Tools' stderr is captured into their output files too (e.g. gau's
@@ -4344,9 +4397,20 @@ class GhostReconGUI:
                                    "Use a comma-separated list like .aspx,.html")
             return
         cfg["ext_bare"] = self.db_ext_bare.get()
+        try:
+            cfg["fspec"] = self._dirbust_fspec()
+        except ValueError as e:
+            messagebox.showwarning("ffuf filters", str(e))
+            return
 
-        # ffuf runs with -mc all so every response reaches the live feed;
-        # GhostRecon applies these matchers/filters itself to decide hits.
+        self.dirbust_tree.delete(*self.dirbust_tree.get_children())
+        self._launch(self.run_dirbust, self.outputs["dir"], (targets, cfg))
+
+    def _dirbust_fspec(self):
+        """Matchers/filters from the Dir Busting tab. ffuf runs with -mc all so
+        every response reaches the live feed; GhostRecon applies these itself
+        to decide hits. Shared with One-Stop so both get the same filtering
+        (incl. auto-calibration). Raises ValueError with a user message."""
         fspec = {"mc": parse_ranges(FFUF_DEFAULT_MC), "fc": [], "fs": [], "fw": [],
                  "fl": [], "fr": None, "ac": False}
         for flag, (on, val) in self.ffuf_filters.items():
@@ -4358,14 +4422,12 @@ class GhostReconGUI:
                 continue
             v = val.get().strip()
             if not v:
-                messagebox.showwarning("ffuf filters", f"{flag} is checked but has no value.")
-                return
+                raise ValueError(f"{flag} is checked but has no value.")
             if flag == "-fr":
                 try:
                     re.compile(v)
                 except re.error as e:
-                    messagebox.showwarning("ffuf filters", f"Invalid regex for -fr: {e}")
-                    return
+                    raise ValueError(f"Invalid regex for -fr: {e}")
                 fspec["fr"] = v
             elif flag == "-mc" and v.lower() == "all":
                 fspec["mc"] = "all"
@@ -4373,16 +4435,10 @@ class GhostReconGUI:
                 try:
                     fspec[key] = parse_ranges(v)
                 except ValueError:
-                    messagebox.showwarning("ffuf filters", f"Bad value for {flag}: {v}")
-                    return
+                    raise ValueError(f"Bad value for {flag}: {v}")
             else:
-                messagebox.showwarning("ffuf filters",
-                                       f"{flag} expects numbers/ranges like 404 or 100-200,4242.")
-                return
-        cfg["fspec"] = fspec
-
-        self.dirbust_tree.delete(*self.dirbust_tree.get_children())
-        self._launch(self.run_dirbust, self.outputs["dir"], (targets, cfg))
+                raise ValueError(f"{flag} expects numbers/ranges like 404 or 100-200,4242.")
+        return fspec
 
     def run_dirbust(self, targets, cfg):
         w = self.outputs["dir"]
@@ -4538,9 +4594,18 @@ class GhostReconGUI:
         m = self.DIRB_HIT_RE.match(ln)
         if m:   # with -v dirb reports every word; 404 = not found
             url, code, size = m.groups()
-            # dirb only gives status + size, so -fw/-fl/-fr can't apply here.
-            hit = code != "404" and self._ffuf_is_hit(
-                {"status": int(code), "length": int(size)}, fspec, calib)
+            # dirb only gives status + size. When calibration (or -fw/-fl)
+            # needs word/line counts, fetch the candidate and count them the
+            # way ffuf does, or a catch-all page with jittering size (CSRF
+            # token, nonce) would pass as a hit.
+            rec = {"status": int(code), "length": int(size)}
+            rule = calib.get(int(code))
+            if code != "404" and ((rule and rule[0] != "length")
+                                  or fspec["fw"] or fspec["fl"]) \
+                    and self._ffuf_is_hit(rec, {**fspec, "fw": [], "fl": []}, {}):
+                _c, _s, body = self._curl_probe(url, want_body=True)
+                rec.update(words=len(body.split(" ")), lines=len(body.split("\n")))
+            hit = code != "404" and self._ffuf_is_hit(rec, fspec, calib)
             self._feed_push(self._rel(url, base), code, size, hit)
             if hit:
                 add(url, code, size, "dirb")
@@ -4561,7 +4626,9 @@ class GhostReconGUI:
                 self.append(w, f"[ffuf] {line.strip()}\n")
             return
         url, code, size = r.get("url", ""), r.get("status", 0), r.get("length", 0)
-        hit = self._ffuf_is_hit(r, fspec, calib)
+        # A blank wordlist line (dirb's common.txt starts with one) requests
+        # the base URL itself; that's not a discovered path.
+        hit = self._rel(url, base) not in ("/", "") and self._ffuf_is_hit(r, fspec, calib)
         self._feed_push(self._rel(url, base), code, size, hit)
         if hit:
             add(url, code, size, "ffuf")
@@ -4998,14 +5065,20 @@ class GhostReconGUI:
     def _lines_from(self, widget):
         return [ln.strip() for ln in widget.get("1.0", tk.END).splitlines() if ln.strip()]
 
-    def _curl_probe(self, url, extra_headers=None, method="GET", resolve=None):
+    def _curl_probe(self, url, extra_headers=None, method="GET", resolve=None,
+                    want_body=False, raw=False):
         """curl returning (status, size) for url, honouring global proxy/headers.
-        Returns (None, None) on error."""
+        Returns (None, None) on error. want_body=True returns
+        (status, size, body) with the body decoded (first 64 KB), or as bytes
+        with raw=True."""
         # --path-as-is: without it curl collapses /./ and /../ before sending,
         # so bypass mutations like /admin/. or //admin/.. never hit the wire.
         # -g: don't treat [] {} in a URL as curl globs.
-        cmd = ["curl", "-s", "-k", "-g", "--path-as-is", "-o", "/dev/null",
-               "-w", "%{http_code} %{size_download}", "--max-time", "12"]
+        marker = "\n__GR_CURL__"
+        cmd = ["curl", "-s", "-k", "-g", "--path-as-is",
+               "-o", "-" if want_body else "/dev/null",
+               "-w", (marker if want_body else "") + "%{http_code} %{size_download}",
+               "--max-time", "12"]
         # -X HEAD makes curl wait for a body that never comes (hangs until
         # --max-time on keep-alive servers); -I is the real HEAD request.
         cmd += ["-I"] if method == "HEAD" else ["-X", method]
@@ -5019,11 +5092,51 @@ class GhostReconGUI:
             cmd += ["--resolve", resolve]
         cmd.append(url)
         try:
-            r = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
-            code, _, size = r.stdout.strip().partition(" ")
-            return code or None, size or "0"
+            r = subprocess.run(cmd, capture_output=True, timeout=15)
         except (subprocess.SubprocessError, OSError):
-            return None, None
+            return (None, None, b"" if raw else "") if want_body else (None, None)
+        out, body = r.stdout, b""
+        if want_body:
+            body, _, out = out.rpartition(marker.encode())
+        code, _, size = out.decode(errors="replace").strip().partition(" ")
+        code = code if code.isdigit() and code != "000" else None
+        if want_body:
+            body = body[:65536]
+            return code, size or "0", (body if raw else body.decode(errors="replace"))
+        return code, size or "0"
+
+    @staticmethod
+    def _strip_echo(body, path):
+        """Remove the request path as a page may echo it (raw, URL-decoded
+        once/twice, HTML-escaped), so catch-all pages compare equal."""
+        import html as _html
+        from urllib.parse import unquote
+        forms = {path, unquote(path), unquote(unquote(path))}
+        forms |= {_html.escape(f) for f in list(forms)}
+        # case-insensitive: clients/servers normalise %2e -> %2E on the way
+        for f in sorted((f for f in forms if len(f) > 1), key=len, reverse=True):
+            body = re.sub(re.escape(f), "", body, flags=re.I)
+        return body
+
+    @staticmethod
+    def _similar(a, b, max_abs=32, rel=0.1):
+        """True if two response bodies are the same page apart from a small
+        dynamic part (nonce, CSRF token, timestamp): at most max(max_abs,
+        rel * length) characters differ. A ratio alone is too strict on
+        small pages, where a 24-char nonce is already 10% of the body."""
+        import difflib
+        if a == b:
+            return True
+        if not a or not b:
+            return False
+        longest = max(len(a), len(b))
+        # tiny pages: never let the fixed allowance swallow most of the body
+        allowed = max(rel * longest, min(max_abs, 0.25 * longest))
+        if abs(len(a) - len(b)) > allowed:
+            return False
+        sm = difflib.SequenceMatcher(None, a, b, autojunk=False)
+        matched = sum(blk.size for blk in sm.get_matching_blocks())
+        return longest - matched <= allowed
 
     # ---- JS analysis ---- #
     def start_js(self):
@@ -5053,7 +5166,9 @@ class GhostReconGUI:
         elif hosts and not self.has_tool("katana"):
             self.append(w, "[!] katana not installed; treating all inputs as JS URLs.\n")
             js_urls += hosts
-        js_urls = sorted(set(js_urls))
+        # direct .js inputs and crawled ones (often third-party CDNs) obey
+        # scope enforcement like everything else
+        js_urls = self.scope_filter(sorted(set(js_urls)), w)
         if not js_urls:
             self.append(w, "[!] No .js URLs found to analyze.\n")
             return
@@ -5220,7 +5335,10 @@ class GhostReconGUI:
                            "go through Burp.\n")
         cmd = self.augment(cmd, "arjun")   # adds --headers
         self.update_status(f"arjun on {len(urls)} URL(s) ...")
-        self.run_stream(cmd, w)
+        # arjun redraws "Processing chunks: n/N" with \r; each redraw would
+        # become its own log line (100+ per URL).
+        self.run_stream(cmd, w, on_line=lambda ln: None if "Processing chunks" in ln
+                        else self.append(w, ln + "\n"))
         if os.path.isfile(out):
             self.append(w, f"\n[+] Parameters saved -> {out}\n")
         self.update_status("Param discovery done.")
@@ -5663,8 +5781,10 @@ class GhostReconGUI:
         "X-HTTP-Method-Override", "X-HTTP-Method", "X-Method-Override",
     ]
     # verbs tried as a direct method change (the forbidden GET may be allowed
-    # under another verb, or a HEAD/OPTIONS may leak that the resource exists).
-    BYPASS_VERBS = ("POST", "PUT", "PATCH", "TRACE", "OPTIONS", "HEAD")
+    # under another verb). OPTIONS / HEAD / TRACE are not sent: a 2xx to them
+    # is normal on forbidden resources (an Allow list, no body, or an echo of
+    # the request) and never shows the resource itself.
+    BYPASS_VERBS = ("POST", "PUT", "PATCH")
 
     def start_bypass(self):
         urls = [u for u in self._lines_from(self.bypass_input) if is_url(u)]
@@ -5685,7 +5805,7 @@ class GhostReconGUI:
         # thorough mode fires the full lists.
         if thorough:
             ip_headers, ip_values = self.BYPASS_IP_HEADERS, self.BYPASS_IP_VALUES
-            mo_verbs = ("GET", "POST", "TRACE")
+            mo_verbs = ("GET", "POST")
         else:
             ip_headers = ["X-Forwarded-For", "X-Forwarded-Host", "X-Real-IP",
                           "X-Client-IP", "X-Originating-IP", "True-Client-IP",
@@ -5699,17 +5819,46 @@ class GhostReconGUI:
                 break
             base = re.sub(r'^(https?://[^/]+)(/.*)?$', r'\1', url)
             path = url[len(base):] or "/"
-            orig_code, orig_size = self._curl_probe(url)
+            orig_code, orig_size, orig_body = self._curl_probe(url, want_body=True)
             self.append(w, f"\n=== {url}  (baseline [{orig_code}] {orig_size} B) ===\n")
+            if orig_code not in ("401", "403"):
+                self.append(w, f"  [skip] baseline is {orig_code or 'no response'}, not "
+                               "401/403 — nothing to bypass.\n")
+                results.append((url, orig_code, []))
+                continue
+            # What the server answers for paths that don't exist, shaped like
+            # the mutations below. A catch-all/SPA returns 200 for all of them,
+            # and that page is not a bypass.
+            rnd = self._rand_token(8)
+            stem = path.rstrip("/") or ""
+            decoys = []
+            for dp in dict.fromkeys(  # paths only; dedupe when the path is "/"
+                    "/" + d.lstrip("/") for d in (f"/{rnd}", f"{stem}/{rnd}", f"{stem}{rnd}",
+                                                  f"{stem}.{rnd}", f"/{rnd}{stem}")):
+                c, _s, b = self._curl_probe(base + dp, want_body=True)
+                if c and c[0] == "2":
+                    decoys.append(self._strip_echo(b, dp))
+            if decoys:
+                self.append(w, f"  [*] {len(decoys)} nonexistent path(s) return 2xx "
+                               "(catch-all) — those pages are ignored.\n")
             wins = []
 
-            def _try(desc, probe_url, **kw):
+            def _try(desc, probe_url, method="GET", **kw):
                 if self.stop_requested:
                     return
-                code, size = self._curl_probe(probe_url, **kw)
-                if code and code not in ("403", "401", orig_code) and code[0] in "23":
-                    wins.append((desc, code, size))
-                    self.append(w, f"  [BYPASS] {desc}  -> [{code}] {size} B\n")
+                code, size, body = self._curl_probe(probe_url, method=method,
+                                                    want_body=True, **kw)
+                # Only 2xx counts: a 3xx is usually "add a slash" or "go log
+                # in", and OPTIONS/HEAD 2xx carries no content to prove access.
+                if not code or code[0] != "2" or method in ("OPTIONS", "HEAD"):
+                    return
+                sent = urlsplit(probe_url).path or "/"
+                body = self._strip_echo(body, sent)
+                if self._similar(body, self._strip_echo(orig_body, path)) or \
+                        any(self._similar(body, d) for d in decoys):
+                    return   # the forbidden page again, or the catch-all page
+                wins.append((desc, code, size))
+                self.append(w, f"  [BYPASS] {desc}  -> [{code}] {size} B\n")
 
             # path mutations
             for tmpl in self.BYPASS_PATHS:
@@ -5795,7 +5944,8 @@ class GhostReconGUI:
         outdir = self.state["outdir"] or self._new_outdir(
             re.sub(r'^https?://', '', url).split("/")[0])
         out = os.path.join(outdir, "wpscan.txt")
-        enum = "".join(c for c, v in self.wp_enum.items() if v.get())
+        # wpscan wants a comma list (-e vp,u); "vpu" aborts the whole scan
+        enum = ",".join(c for c, v in self.wp_enum.items() if v.get())
         cmd = ["wpscan", "--url", url, "--no-banner", "--disable-tls-checks",
                "-f", "cli-no-color", "-o", out]
         if enum:
@@ -6089,7 +6239,7 @@ class GhostReconGUI:
         ("Akamai", ["akamaighost", "x-akamai", "akamai"]),
         ("Sucuri", ["x-sucuri", "sucuri/cloudproxy", "sucuri"]),
         ("F5 BIG-IP ASM", ["bigipserver", "x-waf-event", "big-ip", "bigip"]),
-        ("AWS WAF", ["x-amzn-waf", "awselb", "x-amz-cf-id", "x-amzn-requestid"]),
+        ("AWS WAF", ["x-amzn-waf", "aws-waf-token"]),   # not ELB/CloudFront/API GW ids
         ("ModSecurity", ["mod_security", "modsecurity", "libmodsecurity",
                          "this error was generated by mod_security"]),
         ("Barracuda", ["barra_counter_session", "barracuda"]),
@@ -6190,10 +6340,32 @@ class GhostReconGUI:
     def _match_waf(self, blob):
         if not blob:
             return None
+        # Signature words are only trusted in the response headers/cookies: a
+        # page that merely mentions "cloudflare" or "akamai" in its text
+        # (docs, a blog post, a CDN <script> URL) isn't behind that WAF. The
+        # body is checked only for actual block-page phrases.
+        head, _, body = blob.replace("\r\n", "\n").partition("\n\n")
         for name, needles in self.WAF_SIGNATURES:
-            if any(n in blob for n in needles):
+            if any(n in head for n in needles):
+                return name
+        for name, phrases in self.WAF_BLOCK_PAGES:
+            if any(p in body for p in phrases):
                 return name
         return None
+
+    # Phrases that only appear on a WAF's own block page (lowercase).
+    WAF_BLOCK_PAGES = [
+        ("Cloudflare", ["attention required! | cloudflare", "cf-error-details",
+                        "sorry, you have been blocked"]),
+        ("Imperva/Incapsula", ["incapsula incident id", "_incapsula_resource"]),
+        ("Akamai", ["access denied</h1>\nyou don't have permission to access",
+                    "reference&#32;&#35;"]),
+        ("Sucuri", ["sucuri website firewall - access denied"]),
+        ("ModSecurity", ["this error was generated by mod_security"]),
+        ("Wordfence", ["generated by wordfence", "your access to this site has been "
+                                                 "limited by the site owner"]),
+        ("FortiWeb", ["fortiweb_block", "server unavailable!</h1>"]),
+    ]
 
     def _waf_detect(self, url, w):
         """Fingerprint a WAF passively, then actively with a hostile probe."""
@@ -6828,28 +7000,58 @@ class GhostReconGUI:
     REDIRECT_PARAMS = ["url", "next", "redirect", "redirect_url", "redir", "return",
                        "returnUrl", "return_url", "dest", "destination", "target",
                        "goto", "continue", "r", "u", "link", "out", "view", "to"]
+    # Lines of an AWS IMDS /latest/meta-data/ listing (lowercase; matched
+    # against curl -i output).
+    SSRF_METADATA_MARKS = ("ami-id", "instance-id", "local-ipv4", "security-groups",
+                           "iam/security-credentials", "placement/")
     # Common SSRF-sink parameter names.
     SSRF_PARAMS = ["url", "uri", "u", "path", "dest", "redirect", "next", "data",
                    "file", "host", "port", "to", "out", "view", "dir", "show",
                    "site", "callback", "target", "domain", "feed", "page", "proxy",
                    "fetch", "resource", "load", "image", "img", "api", "endpoint"]
-    # Sensitive paths probed by the Exposure module. value = substrings that must
-    # appear in a 200 body to count as a real hit (empty = any non-soft-404 200).
+    # Sensitive paths probed by the Exposure module -> what the BODY of a real
+    # copy must contain (a bytes regex, re.M). Matched against the body only:
+    # headers made weak needles match everywhere ('=' in "charset=utf-8",
+    # ':' in any header), and catch-all pages that echo the request path made
+    # needles like "phpinfo" match their own URL. TEXT = no fixed format, so
+    # require a non-empty, non-HTML body; EMPTY_OK = may legitimately be empty.
+    _ENV_RX = rb'^\s*(?:export\s+)?[A-Za-z_][A-Za-z0-9_]*\s*=\s*\S'
     EXPOSURE_PATHS = {
-        ".env": ["="], ".env.local": ["="], ".env.bak": ["="], ".env.prod": ["="],
-        ".git/config": ["[core]"], ".git/HEAD": ["ref:"], ".gitignore": [],
-        ".svn/entries": [], ".hg/hgrc": [], ".DS_Store": [],
-        "config.php.bak": ["<?php"], "config.php~": ["<?php"],
-        "wp-config.php.bak": ["<?php"], "configuration.php.bak": ["<?php"],
-        "backup.zip": ["PK"], "backup.tar.gz": [], "backup.sql": [], "db.sql": [],
-        "dump.sql": [], "database.sql": [], ".htpasswd": [":"], ".htaccess": [],
-        "phpinfo.php": ["phpinfo"], "info.php": ["phpinfo"], "server-status": [],
-        "web.config": ["<configuration"], ".aws/credentials": ["aws_"],
-        "id_rsa": ["PRIVATE KEY"], ".ssh/id_rsa": ["PRIVATE KEY"],
-        ".npmrc": [], ".dockerenv": [], "docker-compose.yml": ["services:"],
-        ".vscode/sftp.json": ["host"], "sftp-config.json": ["host"],
-        ".gitlab-ci.yml": [], ".travis.yml": [], ".bash_history": [],
-        "composer.lock": [], "package-lock.json": [], "yarn.lock": [],
+        ".env": _ENV_RX, ".env.local": _ENV_RX, ".env.bak": _ENV_RX,
+        ".env.prod": _ENV_RX,
+        ".git/config": rb'^\s*\[core\]', ".git/HEAD": rb'\A(?:ref: refs/|[0-9a-f]{40}\s*\Z)',
+        ".gitignore": "TEXT",
+        ".svn/entries": rb'\A(?:\d+\s*$|<\?xml[^>]*>\s*<wc-entries)',
+        ".hg/hgrc": rb'^\s*\[(?:paths|ui|extensions|hooks)\]',
+        ".DS_Store": rb'\A\x00\x00\x00\x01Bud1',
+        "config.php.bak": rb'<\?php', "config.php~": rb'<\?php',
+        "wp-config.php.bak": rb'<\?php', "configuration.php.bak": rb'<\?php',
+        "backup.zip": rb'\APK\x03\x04', "backup.tar.gz": rb'\A\x1f\x8b',
+        "backup.sql": rb'(?i)(?:CREATE TABLE|INSERT INTO|-- MySQL dump|-- PostgreSQL database dump)',
+        "db.sql": rb'(?i)(?:CREATE TABLE|INSERT INTO|-- MySQL dump|-- PostgreSQL database dump)',
+        "dump.sql": rb'(?i)(?:CREATE TABLE|INSERT INTO|-- MySQL dump|-- PostgreSQL database dump)',
+        "database.sql": rb'(?i)(?:CREATE TABLE|INSERT INTO|-- MySQL dump|-- PostgreSQL database dump)',
+        ".htpasswd": rb'^[^:\s<>]+:(?:\$apr1\$|\$2[aby]\$|\{SHA\}|\$[156]\$|[./0-9A-Za-z]{13}\s*$)',
+        ".htaccess": rb'(?im)^\s*(?:RewriteEngine|RewriteRule|RewriteCond|Deny from|Allow from|'
+                     rb'Require |Options |<IfModule|<Files|AuthType|AuthUserFile|ErrorDocument|'
+                     rb'Header |DirectoryIndex|SetEnv)',
+        "phpinfo.php": rb'PHP Version \d', "info.php": rb'PHP Version \d',
+        "server-status": rb'Apache Server Status for',
+        "web.config": rb'<configuration[\s>]',
+        ".aws/credentials": rb'(?i)^\s*aws_access_key_id\s*=',
+        "id_rsa": rb'-----BEGIN [A-Z ]*PRIVATE KEY-----',
+        ".ssh/id_rsa": rb'-----BEGIN [A-Z ]*PRIVATE KEY-----',
+        ".npmrc": rb'^\s*(?:registry|//\S+:_authToken|_auth|_authToken|always-auth|email)\s*=',
+        ".dockerenv": "EMPTY_OK",
+        "docker-compose.yml": rb'^services:\s*$',
+        ".vscode/sftp.json": rb'"(?:host|remotePath)"\s*:',
+        "sftp-config.json": rb'"(?:host|remote_path)"\s*:',
+        ".gitlab-ci.yml": rb'^(?:stages|script|image|variables|before_script|include):',
+        ".travis.yml": rb'^(?:language|script|install|dist|os|jobs|matrix):',
+        ".bash_history": "TEXT",
+        "composer.lock": rb'"packages"\s*:\s*\[',
+        "package-lock.json": rb'"lockfileVersion"\s*:',
+        "yarn.lock": rb'^# (?:yarn lockfile|THIS IS AN AUTOGENERATED FILE)',
     }
 
     def _build_vulnscan_tab(self):
@@ -6976,7 +7178,8 @@ class GhostReconGUI:
             re.sub(r'^https?://', '', urls[0]).split("/")[0])
         infile = self._tmp_list(urls)
         out = os.path.join(outdir, "crlfuzz.txt")
-        cmd = ["crlfuzz", "-l", infile, "-c", str(self.crlf_conc.get()), "-o", out]
+        cmd = ["crlfuzz", "-l", infile, "-c", str(self.crlf_conc.get()), "-o", out,
+               "-s"]   # silent: only [VLN] lines (else one [ERR] per payload)
         if self.crlf_method.get() == "POST":
             cmd += ["-X", "POST"]
         cmd = self.augment(cmd, "crlfuzz")
@@ -7296,11 +7499,18 @@ class GhostReconGUI:
                     meta = self._set_param(
                         u, k, "http://169.254.169.254/latest/meta-data/")
                     _status, blob = self._http_capture(meta, timeout=6)
-                    if any(s in blob for s in ("ami-id", "instance-id",
-                                               "iam/security-credentials",
-                                               "computemetadata", "meta-data/")):
+                    # Only markers the metadata service returns and the
+                    # payload URL doesn't contain: "meta-data/" matched any
+                    # page that merely reflects the parameter value.
+                    marks = [s for s in self.SSRF_METADATA_MARKS if s in blob]
+                    if marks:
+                        _s, ctl = self._http_capture(
+                            self._set_param(u, k, "http://ghostrecon-control.invalid/"),
+                            timeout=6)
+                        marks = [s for s in marks if s not in ctl]
+                    if marks:
                         self.append(w, f"  [SSRF/metadata] {u} param '{k}' "
-                                       f"returned cloud metadata!\n")
+                                       f"returned cloud metadata ({', '.join(marks)})!\n")
         self.append(w, f"[*] Sent {probes} injected probe(s); waiting for callbacks ...\n")
         for _ in range(12):      # ~6s grace, interruptible
             if self.stop_requested:
@@ -7451,6 +7661,12 @@ class GhostReconGUI:
             return
         self._launch(self.run_exposure, self.outputs["exposure"], (targets,))
 
+    @staticmethod
+    def _looks_html(body):
+        head = body[:512].lstrip().lower()
+        return head.startswith((b"<!doctype html", b"<html", b"<head", b"<body")) \
+            or b"<html" in head
+
     def run_exposure(self, targets):
         w = self.outputs["exposure"]
         if not self.require(w, "curl"):
@@ -7464,24 +7680,35 @@ class GhostReconGUI:
             base = base.rstrip("/")
             if not base.startswith("http"):
                 base = "http://" + base
-            # soft-404 baseline: a random path that should not exist
-            b_code, b_size = self._curl_probe(f"{base}/{self._rand_token()}.html")
-            soft404 = (b_code == "200")
-            self.append(w, f"\n=== {base}  (baseline {b_code}/{b_size}B"
-                           f"{', soft-404!' if soft404 else ''}) ===\n")
-            for path, sigs in self.EXPOSURE_PATHS.items():
+            # soft-404 baselines: nonexistent paths shaped like the probes
+            # (plain, dotfile, extension, nested). A catch-all answers 200.
+            soft = []
+            for probe in (f"{self._rand_token()}.html", f".{self._rand_token()}",
+                          f"{self._rand_token()}.sql", f".{self._rand_token()}/config"):
+                c, _s, b = self._curl_probe(f"{base}/{probe}", want_body=True, raw=True)
+                if c == "200":
+                    soft.append(self._strip_echo(b.decode("latin-1"), f"/{probe}"))
+            self.append(w, f"\n=== {base}"
+                           f"{f'  (soft-404: {len(soft)}/4 nonexistent paths return 200)' if soft else ''}"
+                           " ===\n")
+            for path, sig in self.EXPOSURE_PATHS.items():
                 if self.stop_requested:
                     break
                 url = f"{base}/{path}"
-                code, size = self._curl_probe(url)
+                code, size, body = self._curl_probe(url, want_body=True, raw=True)
                 if code != "200":
                     continue
-                if soft404 and size == b_size:
-                    continue      # identical to the catch-all 200 page
-                if sigs:          # confirm content signature when we have one
-                    _st, blob = self._http_capture(url, timeout=8)
-                    if not any(s.lower() in blob for s in sigs):
-                        continue
+                page = self._strip_echo(body.decode("latin-1"), f"/{path}")
+                if any(self._similar(page, b) for b in soft):
+                    continue      # the catch-all page, not the file
+                if sig == "EMPTY_OK":
+                    ok = not body.strip() or not self._looks_html(body)
+                elif sig == "TEXT":
+                    ok = bool(body.strip()) and not self._looks_html(body)
+                else:
+                    ok = re.search(sig, body, re.M) is not None
+                if not ok:
+                    continue
                 self.append(w, f"  [EXPOSED] {url}  ({size}B)\n")
                 found.append(url)
         out = os.path.join(outdir, "exposure.txt")
