@@ -2507,11 +2507,13 @@ class GhostReconGUI:
         return outdir
 
     def run_stream(self, command, widget, shell=False, outfile=None, merge_stderr=True,
-                   skip_blank=False, on_line=None, echo=True):
+                   skip_blank=False, on_line=None, echo=True, idle_timeout=None):
         """Run a command, stream output live into `widget`, return list of stdout lines.
 
         merge_stderr=False routes stderr to /dev/null so a tool's progress bars or
         logs (amass writes these to stderr) don't pollute the captured names.
+        idle_timeout=N kills the command after N seconds without any output
+        (katana sometimes deadlocks: 0% CPU, no sockets, never exits).
         """
         shown = command if isinstance(command, str) else " ".join(command)
         if echo:
@@ -2525,7 +2527,23 @@ class GhostReconGUI:
         except FileNotFoundError:
             self.append(widget, f"[!] Command not found: {shown}\n")
             return lines
+        proc, last = self.current_proc, [time.monotonic()]
+        if idle_timeout:
+            def _watchdog():
+                while proc.poll() is None:
+                    if time.monotonic() - last[0] > idle_timeout:
+                        proc.kill()   # first: logging from this thread can fail
+                        try:
+                            self.append(widget, f"[!] No output for {idle_timeout}s — "
+                                                f"{shown.split()[0]} looks hung; stopped "
+                                                "it (results so far are kept).\n")
+                        except RuntimeError:
+                            pass
+                        return
+                    time.sleep(2)
+            threading.Thread(target=_watchdog, daemon=True).start()
         for line in self.current_proc.stdout:
+            last[0] = time.monotonic()
             line = strip_ansi(line)
             if skip_blank and not line.strip():
                 continue   # e.g. ffuf's leading \r becomes an empty line
@@ -4196,13 +4214,14 @@ class GhostReconGUI:
             self.update_status("Running katana ...")
             out = os.path.join(outdir, "katana.txt")
             url = target if target.startswith("http") else f"https://{bare}"
-            kcmd = ["katana", "-u", url, "-silent", "-jc"]
+            kcmd = ["katana", "-u", url, "-silent", "-jc", "-ct", "15m"]
             if self.extract_files.get():
                 # katana's default extension filter drops pdf/doc/xls/zip/...
                 # URLs, so "Extract files" never saw a crawled document. Keep
                 # filtering media only.
                 kcmd += ["-ndef", "-ef", KATANA_MEDIA_EXTS]
-            self.run_stream(self.augment(kcmd, "katana"), w, outfile=out)
+            self.run_stream(self.augment(kcmd, "katana"), w, outfile=out,
+                            idle_timeout=180)
             all_urls |= self._read_lines(out, lower=False)
 
         # Tools' stderr is captured into their output files too (e.g. gau's
@@ -4556,7 +4575,8 @@ class GhostReconGUI:
                     with open(os.path.join(outdir, f"ffuf_{tag}.txt"), "w") as fh:
                         fh.write("\n".join(hits) + "\n")
 
-        rows = sorted(merged.values(), key=lambda e: e["url"].lower())
+        rows = self._drop_prefix_wildcards(
+            sorted(merged.values(), key=lambda e: e["url"].lower()), w)
         combined = os.path.join(outdir, "dirbust_combined.txt")
         with open(combined, "w") as f:
             f.write("url\tstatus\tsize\tfound_by\n")
@@ -4581,6 +4601,44 @@ class GhostReconGUI:
         self.master.after(0, fill)
         self.append(w, f"\n[+] {len(rows)} unique paths ({both} found by both) -> {combined}\n")
         self.update_status(f"Dir busting done. {len(rows)} paths -> {combined}")
+
+    DIRBUST_WILDCARD_PROBES = 300   # max extra requests for the prefix check
+
+    def _drop_prefix_wildcards(self, rows, w):
+        """Drop hits that only exist because a shorter hit is a prefix rule.
+        Many apps answer every path starting with /api or /rest with the same
+        error (Express "Unexpected path: /apis"), so /apis, /restaurants and
+        /restricted look found. A hit is a prefix wildcard when path+random
+        returns the same status and page; a wildcard hit that extends another
+        wildcard hit on the same host is dropped and the shorter one kept."""
+        if not rows or self.stop_requested:
+            return rows
+        rnd = self._rand_token(6)
+        wild = {}
+        for e in rows[:self.DIRBUST_WILDCARD_PROBES]:
+            if self.stop_requested:
+                return rows
+            u = urlsplit(e["url"])
+            path = u.path or "/"
+            if path == "/":
+                continue
+            c1, _s, b1 = self._curl_probe(e["url"], want_body=True)
+            c2, _s, b2 = self._curl_probe(e["url"] + rnd, want_body=True)
+            if c1 and c1 == c2 and self._similar(self._strip_echo(b1, path),
+                                                 self._strip_echo(b2, path + rnd)):
+                wild[e["url"]] = (u.scheme + "://" + u.netloc.lower(), path.lower(), c1)
+        drop = set()
+        for url, (origin, path, code) in wild.items():
+            for other, (o2, p2, c2) in wild.items():
+                if other != url and o2 == origin and c2 == code and path.startswith(p2):
+                    drop.add(url)
+                    break
+        if drop:
+            kept = sorted({wild[u][1] for u in wild if u not in drop})
+            self.append(w, f"\n[*] {len(drop)} hit(s) dropped: same page as the shorter "
+                           f"prefix {', '.join(p + '*' for p in kept)} (every path "
+                           f"starting with it answers alike, so they aren't real paths)\n")
+        return [e for e in rows if e["url"] not in drop]
 
     DIRB_HIT_RE = re.compile(r'^\+ (\S+) \(CODE:(\d+)\|SIZE:(\d+)\)')
     DIRB_DIR_RE = re.compile(r'^==> DIRECTORY: (\S+)')
@@ -5161,7 +5219,8 @@ class GhostReconGUI:
                     break
                 url = h if h.startswith("http") else f"https://{h}"
                 lines = self.run_stream(self.augment(
-                    ["katana", "-u", url, "-silent", "-jc", "-d", "2"], "katana"), w)
+                    ["katana", "-u", url, "-silent", "-jc", "-d", "2", "-ct", "10m"],
+                    "katana"), w, idle_timeout=180)
                 js_urls += [ln.strip() for ln in lines if re.search(r'\.js(\?|$)', ln, re.I)]
         elif hosts and not self.has_tool("katana"):
             self.append(w, "[!] katana not installed; treating all inputs as JS URLs.\n")
@@ -5203,6 +5262,12 @@ class GhostReconGUI:
                 except OSError:
                     pass
             if not body:
+                continue
+            if body.lstrip()[:1] == "<" and re.match(r'\s*<(?:!doctype|html|head|body|!--)',
+                                                    body, re.I):
+                # a catch-all/error page served for a .js URL (often a path
+                # scraped from a stack trace): not JavaScript
+                self.append(w, f"[-] {ju}  ->  not JavaScript (HTML page), skipped\n")
                 continue
             if beautify_on:
                 pretty, method = beautify_js(body)
@@ -5841,6 +5906,17 @@ class GhostReconGUI:
             if decoys:
                 self.append(w, f"  [*] {len(decoys)} nonexistent path(s) return 2xx "
                                "(catch-all) — those pages are ignored.\n")
+            # Mutations like /x/.. or /x/..;/ resolve to a parent on many
+            # servers: a 200 directory listing or home page there is the
+            # parent, not the forbidden resource.
+            parents = []
+            segs = [s for s in stem.split("/") if s]
+            for n in range(len(segs) - 1, -1, -1):
+                pp = "/" + "/".join(segs[:n]) + ("/" if n else "")
+                c, _s, b = self._curl_probe(base + pp, want_body=True)
+                if c and c[0] == "2":
+                    parents.append(self._strip_echo(b, pp))
+            decoys += parents
             wins = []
 
             def _try(desc, probe_url, method="GET", **kw):
@@ -5848,9 +5924,11 @@ class GhostReconGUI:
                     return
                 code, size, body = self._curl_probe(probe_url, method=method,
                                                     want_body=True, **kw)
-                # Only 2xx counts: a 3xx is usually "add a slash" or "go log
-                # in", and OPTIONS/HEAD 2xx carries no content to prove access.
-                if not code or code[0] != "2" or method in ("OPTIONS", "HEAD"):
+                # Only a 2xx WITH the resource counts: a 3xx is usually "add a
+                # slash" or "go log in", OPTIONS/HEAD carry no content, and
+                # 201/202/204 mean the verb did its own job (POST /api/Users
+                # registering an account), not that the forbidden page opened.
+                if code not in ("200", "203", "206") or method in ("OPTIONS", "HEAD"):
                     return
                 sent = urlsplit(probe_url).path or "/"
                 body = self._strip_echo(body, sent)
@@ -7213,11 +7291,12 @@ class GhostReconGUI:
 
     def _fuzzify_urls(self, urls):
         """Produce FUZZ-marked URLs: one per existing param, else per common
-        redirect param. run_openredirect swaps FUZZ for each payload."""
-        out = []
+        redirect param. run_openredirect swaps FUZZ for each payload.
+        Returns {fuzz_url: original value of the fuzzed param ('' if none)}."""
+        out = {}
         for u in urls:
             if "FUZZ" in u:
-                out.append(u)
+                out.setdefault(u, "")
                 continue
             parts = urlsplit(u if u.startswith("http") else "http://" + u)
             params = parse_qsl(parts.query, keep_blank_values=True)
@@ -7226,11 +7305,25 @@ class GhostReconGUI:
                 for i in range(len(params)):
                     q = urlencode([(k, "FUZZ" if j == i else v)
                                    for j, (k, v) in enumerate(params)], safe="")
-                    out.append(f"{base}?{q}")
+                    out.setdefault(f"{base}?{q}", params[i][1])
             else:
                 for p in self.REDIRECT_PARAMS[:6]:
-                    out.append(f"{base}?{p}=FUZZ")
-        return sorted(set(out))
+                    out.setdefault(f"{base}?{p}=FUZZ", "")
+        return dict(sorted(out.items()))
+
+    @staticmethod
+    def _oredir_allowlist_payloads(orig, attacker):
+        """Payloads that keep the param's original (allowed) URL or host in the
+        value but send the browser elsewhere. Beats allowlists that only check
+        "contains" / "starts with" (e.g. url.includes(allowed))."""
+        if not re.match(r'^(?:https?:)?//|^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+(?:[/:?]|$)', orig):
+            return []
+        ohost = urlsplit(orig if "//" in orig else "//" + orig).hostname or ""
+        enc = quote(orig, safe=":/?=.@-_~%")
+        pl = [f"https://{attacker}/?{enc}", f"https://{attacker}/%23{enc}"]
+        if ohost:
+            pl += [f"https://{ohost}.{attacker}/", f"https://{ohost}@{attacker}/"]
+        return pl
 
     def start_openredirect(self):
         urls = [u for u in self._lines_from(self.oredir_input) if is_url(u)]
@@ -7317,12 +7410,12 @@ class GhostReconGUI:
         payloads = [p.replace("{H}", attacker) for p in self._OREDIR_PAYLOAD_TMPL]
         fuzzed = self._fuzzify_urls(urls)
         jobs = []
-        for fu in fuzzed:
+        for fu, orig in fuzzed.items():
             thost = (urlsplit(fu).hostname or "").lower()
-            for p in payloads:
+            for p in payloads + self._oredir_allowlist_payloads(orig, attacker):
                 jobs.append((fu.replace("FUZZ", p), thost, p))
         total = len(jobs)
-        self.append(w, f"[*] {len(fuzzed)} fuzz-URL(s) x {len(payloads)} payload(s) "
+        self.append(w, f"[*] {len(fuzzed)} fuzz-URL(s) x {len(payloads)}+ payload(s) "
                        f"= {total} request(s)\n\n")
         self.update_status(f"Open redirect: 0/{total} ...")
 
