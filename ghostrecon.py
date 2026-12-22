@@ -31,6 +31,12 @@ import shlex
 import socket
 import sqlite3
 import ipaddress
+import hashlib
+import zipfile
+import tarfile
+import gzip
+import bz2
+import lzma
 from urllib.parse import urlsplit, parse_qsl, quote, urlencode
 
 try:
@@ -445,6 +451,111 @@ def extract_js_secrets(text):
                 continue
             seen.add(key)
             out.append((label, hit.strip()))
+    return out
+
+
+# --------------------------------------------------------------------------- #
+# File analysis: what's worth a look in `strings` output from downloaded files
+# (DLLs, configs, backups). Run over the whole text, not per line, so a
+# multi-million-line dump stays fast. JS_SECRET_PATTERNS are reused on top.
+# --------------------------------------------------------------------------- #
+FILE_INTEREST_PATTERNS = [
+    # ASP.NET machineKey in a web.config -> forge ViewState (deserialization RCE)
+    ("aspnet_machinekey", re.compile(
+        r'(?i)<machineKey\b[^>]*(?:validationKey|decryptionKey)\s*=\s*"[0-9A-F]{16,}[^>]*')),
+    ("connection_string", re.compile(
+        r'(?i)(?:data source|server|host|address)\s*=\s*[^;"\'<>\n]+;[^\n"\'<>]*?'
+        r'(?:password|pwd)\s*=\s*[^;"\'<>\n]+')),
+    ("creds_in_url", re.compile(
+        r'(?i)\b[a-z][a-z0-9+.-]{1,15}://[^/\s:@"\'<>]+:[^/\s@"\'<>]+@[^\s"\'<>]+')),
+    # <add key="DbPassword" value="..."/> (appSettings style)
+    ("config_secret", re.compile(
+        r'(?i)key\s*=\s*"[^"\n]*(?:passw|pwd|secret|token|api_?key|credential|'
+        r'connection)[^"\n]*"\s+value\s*=\s*"[^"\n]+"')),
+    ("password_assignment", re.compile(
+        r'(?i)\b(?:password|passwd|pwd|pass|secret|api[_-]?key|token)["\']?\s*[=:]\s*'
+        r'["\']?[^\s"\';<>,{}]{4,}')),
+    ("password_hash", re.compile(r'\$(?:2[aby]|1|5|6|apr1)\$[^\s"\'<>:]{8,}')),
+    ("url", re.compile(
+        r'(?i)\b(?:https?|ftps?|sftp|ldaps?|smb|jdbc:[a-z0-9]+|mongodb(?:\+srv)?|mysql|'
+        r'postgres(?:ql)?|redis|amqps?)://[^\s"\'<>]{3,}')),
+    ("email", re.compile(r'\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b')),
+    ("internal_host", re.compile(
+        r'(?i)\b[a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)*\.(?:local|internal|corp|lan|intra|'
+        r'intranet|private)\b')),
+    ("unc_path", re.compile(r'\\\\[A-Za-z0-9._$-]+\\[^"\'<>|*?\n]{2,}')),
+    # PDB / dev paths leak usernames and internal layout
+    ("windows_path", re.compile(r'\b[A-Za-z]:\\[^"\'<>|*?\n]{3,}')),
+    ("unix_path", re.compile(
+        r'(?<![\w.])/(?:home|root|etc|var|opt|srv|usr/local|mnt)/[^\s"\'<>:;,]+')),
+]
+FILE_IP_RE = re.compile(r'(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])')
+# Lines that merely mention a credential-ish word; only reported when nothing
+# more specific matched on the same line (it's the noisy catch-all).
+FILE_KEYWORD_RE = re.compile(
+    r'(?i)passw(?:or)?d|secret|credential|api[_-]?key|access[_-]?key|private[_-]?key|'
+    r'\btoken\b|connectionstring|BEGIN CERTIFICATE')
+# Leading bytes of formats `strings` can't see into (compressed containers).
+ARCHIVE_MAGIC = ((0, b"PK\x03\x04"), (0, b"\x1f\x8b"), (0, b"BZh"),
+                 (0, b"\xfd7zXZ\x00"), (0, b"7z\xbc\xaf\x27\x1c"), (0, b"Rar!\x1a\x07"),
+                 (0, b"MSCF"), (257, b"ustar"))
+
+
+def analyze_strings(text, custom=None):
+    """Categorised findings in extracted strings: [(label, hit)], de-duplicated,
+    in FILE_INTEREST_PATTERNS order. `custom` is an optional compiled regex."""
+    out, seen, strong_lines = [], set(), set()
+    on_line = {}   # line start -> hits there, to drop a hit inside a bigger one
+
+    def add(label, hit, pos):
+        hit = hit.strip()[:300]
+        line = text.rfind("\n", 0, pos)
+        strong_lines.add(line)
+        if not hit or (label, hit) in seen:
+            return
+        # Password=x inside a connection string already shown: skip the echo
+        if label != "custom_regex" and any(hit in h for h in on_line.get(line, ())):
+            return
+        seen.add((label, hit))
+        out.append((label, hit))
+        if label != "custom_regex":
+            on_line.setdefault(line, []).append(hit)
+
+    if custom:
+        for m in custom.finditer(text):
+            s, e = text.rfind("\n", 0, m.start()) + 1, text.find("\n", m.end())
+            add("custom_regex", text[s:e if e != -1 else None], m.start())
+    for label, rx in JS_SECRET_PATTERNS:
+        if label == "generic_secret":        # covered by password_assignment
+            continue
+        for m in rx.finditer(text):
+            if not JS_SECRET_IGNORE.search(m.group(0)):
+                add(label, m.group(0), m.start())
+    for label, rx in FILE_INTEREST_PATTERNS:
+        for m in rx.finditer(text):
+            add(label, m.group(0), m.start())
+    for m in FILE_IP_RE.finditer(text):
+        ip = m.group(0)
+        try:
+            addr = ipaddress.ip_address(ip)
+        except ValueError:
+            continue
+        before = text[max(0, m.start() - 9):m.start()].lower()
+        # .NET assemblies are full of "Version=4.0.0.0": not addresses
+        if addr.is_loopback or addr.is_unspecified or ip.endswith(".0.0") \
+                or "version" in before or before.endswith("v"):
+            continue
+        add("ip_address", f"{ip}{'  (private)' if addr.is_private else ''}", m.start())
+    for m in FILE_KEYWORD_RE.finditer(text):
+        s = text.rfind("\n", 0, m.start())
+        if s in strong_lines:
+            continue
+        e = text.find("\n", m.end())
+        line = text[s + 1:e if e != -1 else None].strip()[:200]
+        if line and ("keyword", line) not in seen:
+            seen.add(("keyword", line))
+            out.append(("keyword", line))
+        strong_lines.add(s)   # one keyword entry per line
     return out
 
 
@@ -1007,6 +1118,7 @@ class GhostReconGUI:
         self._build_webscan_tab()
         self._build_active_tab()
         self._build_vulnscan_tab()
+        self._build_fileanalysis_tab()
 
         # Bottom control/status bar
         bottom = ttk.Frame(self.master, padding=(8, 4))
@@ -2596,6 +2708,7 @@ class GhostReconGUI:
         "gitleaks": "https://github.com/gitleaks/gitleaks",
         "trufflehog": "https://github.com/trufflesecurity/trufflehog",
         "gowitness": "https://github.com/sensepost/gowitness",
+        "strings": "https://www.gnu.org/software/binutils/",
     }
 
     # How to install each tool. "go"/"pip" entries run without sudo; "apt" needs sudo.
@@ -2629,6 +2742,7 @@ class GhostReconGUI:
         "crlfuzz":   ("go", "go install github.com/dwisiswant0/crlfuzz/cmd/crlfuzz@latest"),
         "gitleaks":  ("go", "go install github.com/zricethezav/gitleaks/v8@latest"),
         "gowitness": ("go", "go install github.com/sensepost/gowitness@latest"),
+        "strings":   ("apt", "sudo apt-get install -y binutils"),
         # Python git-clone tools: clone into a shared dir + venv, then drop a
         # PATH wrapper in ~/.local/bin so `which` finds them.
         "corsy":     ("pip", GR_PYTOOL_INSTALL.format(
@@ -7809,6 +7923,505 @@ class GhostReconGUI:
             f.write("\n".join(found) + ("\n" if found else ""))
         self.append(w, f"\n[+] Exposure check done — {len(found)} hit(s) -> {out}\n")
         self.update_status(f"Exposure done: {len(found)} hit(s).")
+
+    # ------------------------------------------------------------------ #
+    # Tab 11: File Analysis -- strings + trufflehog over downloaded files
+    # (backups, DLLs, configs). Results go to <outdir>/file_analysis/.
+    # ------------------------------------------------------------------ #
+    FA_SHOW_PER_LABEL = 40          # findings echoed per category per file
+    FA_SHOW_ALL_MAX = 3000          # strings echoed when "show every string" is on
+    FA_EXTRACT_MAX = 2 * 1024 ** 3  # refuse to unpack more than this (zip bombs)
+    FA_ENCODINGS = {"ASCII + UTF-16LE (recommended)": "both",
+                    "ASCII only": "ascii", "UTF-16LE only": "utf16"}
+
+    def _build_fileanalysis_tab(self):
+        tab = ttk.Frame(self.notebook, padding=8)
+        self.notebook.add(tab, text="11. File Analysis")
+        tab.columnconfigure(0, weight=1)
+
+        top = ttk.Frame(tab)
+        top.grid(row=0, column=0, sticky="ew")
+        for label, cmd in (("Add files…", self._fa_add_files),
+                           ("Add folder…", self._fa_add_folder),
+                           ("Remove selected", self._fa_remove),
+                           ("Clear list", self._fa_clear)):
+            ttk.Button(top, text=label, command=cmd).pack(side="left", padx=(0, 4))
+        self.fa_count = ttk.Label(top, text="No files loaded.")
+        self.fa_count.pack(side="right")
+
+        wrap = ttk.Frame(tab)
+        wrap.grid(row=1, column=0, sticky="nsew", pady=(6, 2))
+        wrap.rowconfigure(0, weight=1)
+        wrap.columnconfigure(0, weight=1)
+        cols = ("name", "kind", "size", "type", "folder")
+        self.fa_tree = ttk.Treeview(wrap, columns=cols, show="headings", height=7)
+        for col, label, width, stretch in (("name", "File", 220, False),
+                                           ("kind", "Kind", 85, False),
+                                           ("size", "Size", 75, False),
+                                           ("type", "Detected type", 300, True),
+                                           ("folder", "Folder", 260, True)):
+            self.fa_tree.heading(col, text=label)
+            self.fa_tree.column(col, width=width, stretch=stretch, anchor="w")
+        self.fa_tree.grid(row=0, column=0, sticky="nsew")
+        sb = ttk.Scrollbar(wrap, command=self.fa_tree.yview)
+        sb.grid(row=0, column=1, sticky="ns")
+        self.fa_tree["yscrollcommand"] = sb.set
+        self.fa_tree.bind("<Delete>", lambda _e: self._fa_remove())
+
+        opts = ttk.Frame(tab)
+        opts.grid(row=2, column=0, sticky="ew", pady=(4, 0))
+        opts.columnconfigure(0, weight=1)
+        opts.columnconfigure(1, weight=1)
+        sf = ttk.LabelFrame(opts, text="strings", padding=6)
+        sf.grid(row=0, column=0, sticky="nsew", padx=(0, 4))
+        ttk.Label(sf, text="Min length:").grid(row=0, column=0, sticky="w")
+        self.fa_minlen = tk.StringVar(value="6")
+        ttk.Spinbox(sf, from_=3, to=64, width=5, textvariable=self.fa_minlen
+                    ).grid(row=0, column=1, sticky="w", padx=4)
+        ttk.Label(sf, text="Encoding:").grid(row=0, column=2, sticky="w", padx=(8, 0))
+        self.fa_enc = ttk.Combobox(sf, state="readonly", width=28,
+                                   values=list(self.FA_ENCODINGS))
+        self.fa_enc.set(next(iter(self.FA_ENCODINGS)))
+        self.fa_enc.grid(row=0, column=3, sticky="w", padx=4)
+        ttk.Label(sf, text="Also grep (regex):").grid(row=1, column=0, columnspan=2,
+                                                      sticky="w", pady=(4, 0))
+        self.fa_grep = ttk.Entry(sf)
+        self.fa_grep.grid(row=1, column=2, columnspan=2, sticky="ew", padx=4, pady=(4, 0))
+        sf.columnconfigure(3, weight=1)
+        self.fa_show_all = tk.BooleanVar(value=False)
+        ttk.Checkbutton(sf, text="Show every string in the output (full dump is always saved)",
+                        variable=self.fa_show_all).grid(row=2, column=0, columnspan=4,
+                                                        sticky="w", pady=(4, 0))
+
+        tf = ttk.LabelFrame(opts, text="trufflehog", padding=6)
+        tf.grid(row=0, column=1, sticky="nsew", padx=(4, 0))
+        self.fa_verify = tk.BooleanVar(value=True)
+        self.fa_only_verified = tk.BooleanVar(value=False)
+        self.fa_deep = tk.BooleanVar(value=True)
+        ttk.Checkbutton(tf, text="Verify secrets live (calls each provider's API)",
+                        variable=self.fa_verify).grid(row=0, column=0, sticky="w")
+        ttk.Checkbutton(tf, text="Show only verified secrets",
+                        variable=self.fa_only_verified).grid(row=1, column=0, sticky="w")
+        ttk.Checkbutton(tf, text="Also scan strings pulled from binaries "
+                                 "(trufflehog skips DLL/EXE on its own)",
+                        variable=self.fa_deep).grid(row=2, column=0, sticky="w")
+
+        act = ttk.Frame(tab)
+        act.grid(row=3, column=0, sticky="ew", pady=(6, 0))
+        for label, cmd in (("Run Strings", self.start_fa_strings),
+                           ("Run TruffleHog", self.start_fa_trufflehog),
+                           ("Extract archives", self.start_fa_extract)):
+            btn = ttk.Button(act, text=label, command=cmd)
+            btn.pack(side="left", padx=(0, 4))
+            self.run_buttons.append(btn)
+        ttk.Label(act, text="Runs on the selected rows, or on every file if none "
+                            "are selected.", foreground="#888").pack(side="left", padx=8)
+        self.outputs["fileanalysis"] = self._make_output(tab)
+
+    # ---- file list ---- #
+    def _fa_add_files(self):
+        paths = filedialog.askopenfilenames(title="Add files to analyze")
+        if paths:
+            self._fa_add_paths(paths)
+
+    def _fa_add_folder(self):
+        folder = filedialog.askdirectory(title="Add every file under a folder")
+        if not folder:
+            return
+        paths = [os.path.join(r, f) for r, _d, fs in os.walk(folder) for f in fs]
+        if len(paths) > 2000 and not messagebox.askyesno(
+                "Large folder", f"{len(paths)} files under {folder}. Add them all?"):
+            return
+        self._fa_add_paths(paths)
+
+    def _fa_add_paths(self, paths):
+        # Symlinks are skipped: one inside an unpacked backup could point anywhere
+        # on this box (e.g. /etc/shadow) and get its contents reported as loot.
+        new, seen = [], set(self.fa_tree.get_children())
+        for p in paths:
+            p = os.path.abspath(p)
+            if p not in seen and os.path.isfile(p) and not os.path.islink(p):
+                seen.add(p)
+                new.append(p)
+        types = self._fa_file_types(new)
+        for p in new:
+            try:
+                size = self._human_size(os.path.getsize(p))
+            except OSError:
+                size = "?"
+            self.fa_tree.insert("", tk.END, iid=p, values=(
+                os.path.basename(p), self._fa_kind(p), size, types.get(p, ""),
+                os.path.dirname(p)))
+        self._fa_update_count()
+        self.update_status(f"Added {len(new)} file(s) to File Analysis.")
+
+    def _fa_remove(self):
+        for iid in self.fa_tree.selection():
+            self.fa_tree.delete(iid)
+        self._fa_update_count()
+
+    def _fa_clear(self):
+        self.fa_tree.delete(*self.fa_tree.get_children())
+        self._fa_update_count()
+
+    def _fa_update_count(self):
+        kids = self.fa_tree.get_children()
+        total = sum(os.path.getsize(p) for p in kids if os.path.isfile(p))
+        self.fa_count.config(text=f"{len(kids)} file(s), {self._human_size(total)}"
+                             if kids else "No files loaded.")
+
+    def _fa_targets(self):
+        rows = self.fa_tree.selection() or self.fa_tree.get_children()
+        return [p for p in rows if os.path.isfile(p)]
+
+    @staticmethod
+    def _human_size(n):
+        for unit in ("B", "KB", "MB", "GB"):
+            if n < 1024 or unit == "GB":
+                return f"{n} B" if unit == "B" else f"{n:.1f} {unit}"
+            n /= 1024
+
+    def _fa_file_types(self, paths):
+        """{path: `file` description}, batched. Display only; {} without `file`."""
+        if not paths or not self.has_tool("file"):
+            return {}
+        types = {}
+        for i in range(0, len(paths), 200):
+            try:
+                r = subprocess.run(["file", "-N", "-0", "--", *paths[i:i + 200]],
+                                   capture_output=True, text=True, errors="replace",
+                                   timeout=60)
+            except (subprocess.SubprocessError, OSError):
+                break
+            for line in r.stdout.splitlines():
+                name, _sep, desc = line.partition("\0")
+                types[name] = desc[2:] if desc.startswith(": ") else desc
+        return types
+
+    @staticmethod
+    def _fa_kind(path):
+        """archive (strings is blind inside it), utf16-text, binary or text."""
+        try:
+            with open(path, "rb") as f:
+                head = f.read(8192)
+        except OSError:
+            return "unreadable"
+        for off, magic in ARCHIVE_MAGIC:
+            if head[off:off + len(magic)] == magic:
+                return "archive"
+        if head.startswith((b"\xff\xfe", b"\xfe\xff")):
+            return "utf16-text"
+        return "binary" if b"\x00" in head else "text"
+
+    def _fa_outdir(self):
+        outdir = self.state["outdir"] or self._new_outdir("file-analysis")
+        d = os.path.join(outdir, "file_analysis")
+        os.makedirs(d, exist_ok=True)
+        return d
+
+    @staticmethod
+    def _fa_name(path, suffix):
+        """Output name for `path`: readable, and unique even when two loaded
+        files share a basename (web.config in two folders)."""
+        tag = hashlib.sha1(path.encode("utf-8", "surrogateescape")).hexdigest()[:6]
+        return f"{sanitize_for_path(os.path.basename(path))[:80]}_{tag}{suffix}"
+
+    def _strings_extract(self, path, minlen, enc):
+        """Run `strings` over one file, ASCII and/or UTF-16LE (how .NET and
+        Windows store most text), merged by file offset so neighbouring strings
+        (a key name and its value) stay together. None if strings won't run."""
+        rows = []
+        for e in {"both": (None, "l"), "ascii": (None,), "utf16": ("l",)}[enc]:
+            if self.stop_requested:
+                break
+            cmd = ["strings", "-a", "-t", "x", "-n", str(minlen)] + \
+                (["-e", e] if e else []) + ["--", path]
+            try:
+                self.current_proc = subprocess.Popen(cmd, stdout=subprocess.PIPE,
+                                                     stderr=subprocess.DEVNULL)
+            except OSError:
+                return None
+            data, _ = self.current_proc.communicate()
+            for line in data.decode("utf-8", "replace").splitlines():
+                off, _sep, s = line.lstrip(" ").partition(" ")
+                try:
+                    rows.append((int(off, 16), s))
+                except ValueError:
+                    continue
+        rows.sort(key=lambda r: r[0])
+        return [s for _off, s in rows]
+
+    def _fa_write_strings(self, path, lines):
+        sdir = os.path.join(self._fa_outdir(), "strings")
+        os.makedirs(sdir, exist_ok=True)
+        out = os.path.join(sdir, self._fa_name(path, ".strings.txt"))
+        with open(out, "w", encoding="utf-8", errors="replace") as f:
+            f.write("\n".join(lines) + ("\n" if lines else ""))
+        return out
+
+    def _fa_minlen(self):
+        try:
+            return min(64, max(3, int(self.fa_minlen.get())))
+        except ValueError:
+            return 6
+
+    # ---- strings ---- #
+    def start_fa_strings(self):
+        files = self._fa_targets()
+        if not files:
+            messagebox.showwarning("Input", "Add some files first.")
+            return
+        custom, rx = None, self.fa_grep.get().strip()
+        if rx:
+            try:
+                custom = re.compile(rx, re.I)
+            except re.error as e:
+                messagebox.showwarning("Regex", f"Bad regex: {e}")
+                return
+        opts = {"minlen": self._fa_minlen(), "custom": custom,
+                "enc": self.FA_ENCODINGS.get(self.fa_enc.get(), "both"),
+                "show_all": self.fa_show_all.get()}
+        self._launch(self.run_fa_strings, self.outputs["fileanalysis"], (files, opts))
+
+    def run_fa_strings(self, files, opts):
+        w = self.outputs["fileanalysis"]
+        if not self.require(w, "strings"):
+            return
+        report = os.path.join(self._fa_outdir(), "strings_interesting.txt")
+        stamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        summary, total, cap = [f"## strings run {stamp}"], 0, self.FA_SHOW_PER_LABEL
+        for i, path in enumerate(files, 1):
+            if self.stop_requested:
+                break
+            name, kind = os.path.basename(path), self._fa_kind(path)
+            self.update_status(f"strings: {name} ({i}/{len(files)})")
+            block = [f"\n=== [{i}/{len(files)}] {name}  ({kind}) ==="]
+            if kind == "archive":
+                block.append("  Compressed archive: strings would only see compressed "
+                             "bytes. Click 'Extract archives' first\n  (TruffleHog can "
+                             "also scan inside it as-is).")
+                self.append(w, "\n".join(block) + "\n")
+                continue
+            lines = self._strings_extract(path, opts["minlen"], opts["enc"])
+            if lines is None:
+                self.append(w, "[!] Could not run strings.\n")
+                break
+            out = self._fa_write_strings(path, lines)
+            hits = analyze_strings("\n".join(lines), opts["custom"])
+            total += len(hits)
+            block.append(f"  {len(lines)} strings -> {out}")
+            by = {}
+            for label, hit in hits:
+                by.setdefault(label, []).append(hit)
+            if by:
+                summary.append(f"# {path}")
+            for label, items in by.items():
+                block.append(f"\n  [{label}] {len(items)}")
+                block.extend(f"    {h}" for h in items[:cap])
+                if len(items) > cap:
+                    block.append(f"    ... {len(items) - cap} more in {report}")
+                summary.extend(f"[{label}] {h}" for h in items)
+            if not by:
+                block.append("  Nothing interesting matched.")
+            if opts["show_all"] and lines:
+                more = len(lines) > self.FA_SHOW_ALL_MAX
+                block.append(f"\n  --- all strings"
+                             f"{f' (first {self.FA_SHOW_ALL_MAX})' if more else ''} ---")
+                block.extend(lines[:self.FA_SHOW_ALL_MAX])
+            self.append(w, "\n".join(block) + "\n")
+        if len(summary) > 1:
+            with open(report, "a", encoding="utf-8", errors="replace") as f:
+                f.write("\n".join(summary) + "\n\n")
+        self.append(w, f"\n[+] strings done: {total} finding(s) across {len(files)} "
+                       f"file(s) -> {report}\n")
+        self.update_status(f"strings done: {total} finding(s).")
+
+    # ---- trufflehog ---- #
+    def start_fa_trufflehog(self):
+        files = self._fa_targets()
+        if not files:
+            messagebox.showwarning("Input", "Add some files first.")
+            return
+        if self.fa_only_verified.get() and not self.fa_verify.get():
+            messagebox.showwarning("Options", "'Show only verified' needs live "
+                                              "verification on, or nothing can match.")
+            return
+        opts = {"verify": self.fa_verify.get(), "deep": self.fa_deep.get(),
+                "only_verified": self.fa_only_verified.get(), "minlen": self._fa_minlen()}
+        self._launch(self.run_fa_trufflehog, self.outputs["fileanalysis"], (files, opts))
+
+    def run_fa_trufflehog(self, files, opts):
+        w = self.outputs["fileanalysis"]
+        if not self.require(w, "trufflehog"):
+            return
+        fa = self._fa_outdir()
+        targets, via = list(files), {}   # via: strings dump -> original file
+        bins = [p for p in files if self._fa_kind(p) in ("binary", "utf16-text")]
+        if opts["deep"] and bins and self.require(w, "strings"):
+            self.append(w, f"[*] trufflehog skips binaries (DLL/EXE/...), so extracting "
+                           f"strings from {len(bins)} file(s) for it to scan too ...\n")
+            for p in bins:
+                if self.stop_requested:
+                    return
+                self.update_status(f"strings for trufflehog: {os.path.basename(p)}")
+                lines = self._strings_extract(p, opts["minlen"], "both")
+                if lines:
+                    out = self._fa_write_strings(p, lines)
+                    via[out] = p
+                    targets.append(out)
+        if self.stop_requested:
+            return
+        results = "verified" if opts["only_verified"] else "verified,unknown,unverified"
+        cmd = ["trufflehog", "filesystem", *targets, "--json", "--no-update",
+               "--results=" + results]
+        if not opts["verify"]:
+            cmd.append("--no-verification")
+        self.append(w, f"\n$ trufflehog filesystem <{len(files)} file(s)"
+                       f"{f' + {len(via)} strings dump(s)' if via else ''}> --json "
+                       f"--results={results}{'' if opts['verify'] else ' --no-verification'}\n")
+        self.update_status(f"trufflehog: scanning {len(targets)} file(s) ...")
+        jsonl = os.path.join(fa, "trufflehog_findings.jsonl")
+        found = []
+        with open(jsonl, "a") as jf:
+            def on_line(line):
+                s = line.strip()
+                if not s:
+                    return
+                try:
+                    d = json.loads(s)
+                except ValueError:
+                    self.append(w, line + "\n")
+                    return
+                if not isinstance(d, dict):
+                    return
+                if "DetectorName" in d:
+                    jf.write(s + "\n")
+                    found.append(d)
+                    self.append(w, self._fa_th_format(d, via))
+                elif d.get("msg") == "finished scanning":
+                    self.append(w, f"\n[*] trufflehog scanned {d.get('chunks', '?')} "
+                                   f"chunk(s), {d.get('bytes', '?')} bytes\n")
+                elif str(d.get("level", "")).startswith("error"):
+                    self.append(w, f"[!] trufflehog: {d.get('msg', '')} "
+                                   f"{d.get('error', '')}\n")
+            self.run_stream(cmd, w, on_line=on_line, echo=False)
+        nver = sum(1 for d in found if d.get("Verified"))
+        dets = {}
+        for d in found:
+            dets[d.get("DetectorName", "?")] = dets.get(d.get("DetectorName", "?"), 0) + 1
+        self.append(w, f"\n[+] trufflehog done: {len(found)} finding(s), {nver} verified"
+                       + (f"  ({', '.join(f'{k}: {v}' for k, v in sorted(dets.items()))})"
+                          if dets else "") + f"\n    JSON -> {jsonl}\n")
+        self.update_status(f"trufflehog done: {len(found)} finding(s), {nver} verified.")
+
+    @staticmethod
+    def _fa_th_format(d, via):
+        fs = ((d.get("SourceMetadata") or {}).get("Data") or {}).get("Filesystem") or {}
+        f, line = fs.get("file", "?"), fs.get("line")
+        src = via.get(f)
+        if src:
+            where = f"{src}  (strings dump {os.path.basename(f)}" + \
+                (f", line {line})" if line else ")")
+        else:
+            where = f + (f"  line {line}" if line else "")
+        err = d.get("VerificationError")
+        status = "VERIFIED" if d.get("Verified") else ("UNKNOWN" if err else "unverified")
+        raw, raw2 = str(d.get("Raw") or ""), str(d.get("RawV2") or "")
+        out = [f"\n[{status}] {d.get('DetectorName', '?')}  —  {where}",
+               f"    secret : {raw[:200]}"]
+        if raw2 and raw2 != raw:
+            out.append(f"    full   : {raw2[:300]}")
+        extra = d.get("ExtraData")
+        if isinstance(extra, dict) and extra:
+            out.append("    extra  : " + ", ".join(f"{k}={v}" for k, v in extra.items())[:300])
+        if err:
+            out.append(f"    verify : {str(err)[:200]}")
+        return "\n".join(out) + "\n"
+
+    # ---- archives ---- #
+    def start_fa_extract(self):
+        files = [p for p in self._fa_targets() if self._fa_kind(p) == "archive"]
+        if not files:
+            messagebox.showinfo("Extract", "No archives among the selected files.")
+            return
+        self._launch(self.run_fa_extract, self.outputs["fileanalysis"], (files,))
+
+    def run_fa_extract(self, files):
+        w = self.outputs["fileanalysis"]
+        base = os.path.join(self._fa_outdir(), "extracted")
+        for path in files:
+            if self.stop_requested:
+                break
+            dest = os.path.join(base, self._fa_name(path, ""))
+            os.makedirs(dest, exist_ok=True)
+            self.append(w, f"\n[*] Extracting {os.path.basename(path)} -> {dest}\n")
+            self.update_status(f"Extracting {os.path.basename(path)} ...")
+            try:
+                how = self._fa_unpack(path, dest, w)
+            except Exception as e:
+                self.append(w, f"  [!] {e}\n")
+                continue
+            got = [os.path.join(r, f) for r, _d, fs in os.walk(dest) for f in fs]
+            self.append(w, f"  {how}: {len(got)} file(s), added to the list\n")
+            if got:
+                self.master.after(0, lambda g=got: self._fa_add_paths(g))
+        self.update_status("Extraction done.")
+
+    def _fa_check_size(self, n):
+        if n > self.FA_EXTRACT_MAX:
+            raise RuntimeError(f"unpacks to over {self._human_size(self.FA_EXTRACT_MAX)} "
+                               "— extract it by hand if you really want it")
+
+    def _fa_unpack(self, path, dest, w):
+        if zipfile.is_zipfile(path):
+            with zipfile.ZipFile(path) as z:
+                infos = z.infolist()
+                self._fa_check_size(sum(i.file_size for i in infos))
+                if any(i.flag_bits & 0x1 for i in infos):
+                    raise RuntimeError("zip is password-protected — try zip2john + "
+                                       "john/hashcat, then extract it by hand")
+                z.extractall(dest)   # zipfile strips absolute paths and '..' parts
+            return "zip"
+        if tarfile.is_tarfile(path):
+            skipped = []
+
+            def safe(member, where):
+                # data_filter blocks ../, absolute paths and links leading out of
+                # dest. Site backups often hold such symlinks: skip just those.
+                try:
+                    return tarfile.data_filter(member, where)
+                except tarfile.FilterError:
+                    skipped.append(member.name)
+                    return None
+            with tarfile.open(path) as t:
+                self._fa_check_size(sum(m.size for m in t.getmembers()))
+                t.extractall(dest, filter=safe)
+            if skipped:
+                return (f"tar (skipped {len(skipped)} unsafe member(s): "
+                        f"{', '.join(skipped[:5])}{' ...' if len(skipped) > 5 else ''})")
+            return "tar"
+        with open(path, "rb") as f:
+            head = f.read(6)
+        for magic, opener, kind in ((b"\x1f\x8b", gzip.open, "gzip"),
+                                    (b"BZh", bz2.open, "bzip2"),
+                                    (b"\xfd7zXZ", lzma.open, "xz")):
+            if head.startswith(magic):
+                base = os.path.basename(path)
+                stem = re.sub(r'\.(gz|bz2|xz)$', '', base, flags=re.I)
+                out = os.path.join(dest, sanitize_for_path(
+                    stem if stem != base else base + ".out"))
+                copied = 0
+                with opener(path, "rb") as src, open(out, "wb") as dst:
+                    while chunk := src.read(1 << 20):
+                        copied += len(chunk)
+                        self._fa_check_size(copied)
+                        dst.write(chunk)
+                return kind
+        if self.has_tool("7z"):
+            # dummy -p: an encrypted archive fails instead of prompting on the tty
+            self.run_stream(["7z", "x", "-y", "-pghostrecon", f"-o{dest}", "--", path], w)
+            return "7z"
+        raise RuntimeError("format needs 7z (sudo apt-get install -y 7zip)")
 
 if __name__ == "__main__":
     root = tk.Tk()
