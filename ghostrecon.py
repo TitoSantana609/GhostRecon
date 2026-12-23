@@ -8052,8 +8052,11 @@ class GhostReconGUI:
             self.fa_tree.insert("", tk.END, iid=p, values=(
                 os.path.basename(p), self._fa_kind(p), size, types.get(p, ""),
                 os.path.dirname(p)))
+        if new:   # so the next run covers these, not files from earlier runs too
+            self.fa_tree.selection_set(new)
+            self.fa_tree.see(new[0])
         self._fa_update_count()
-        self.update_status(f"Added {len(new)} file(s) to File Analysis.")
+        self.update_status(f"Added {len(new)} file(s) to File Analysis (now selected).")
 
     def _fa_remove(self):
         for iid in self.fa_tree.selection():
@@ -8118,6 +8121,28 @@ class GhostReconGUI:
         d = os.path.join(outdir, "file_analysis")
         os.makedirs(d, exist_ok=True)
         return d
+
+    def _fa_report_path(self, stem, ext):
+        """A new report file for each run, so runs never mix."""
+        stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+        base = os.path.join(self._fa_outdir(), f"{stem}_{stamp}")
+        out, n = base + ext, 2
+        while os.path.exists(out):
+            out, n = f"{base}_{n}{ext}", n + 1
+        return out
+
+    def _fa_start_output(self, tool, files):
+        """Clear the pane (earlier reports stay on disk) and say what is scanned."""
+        w = self.outputs["fileanalysis"]
+
+        def _do():
+            w.config(state="normal")
+            w.delete("1.0", tk.END)
+            w.config(state="disabled")
+        self.master.after(0, _do)
+        names = ", ".join(os.path.basename(p) for p in files[:5])
+        more = f" ... +{len(files) - 5} more" if len(files) > 5 else ""
+        self.append(w, f"[*] {tool}: {len(files)} file(s): {names}{more}\n")
 
     @staticmethod
     def _fa_name(path, suffix):
@@ -8187,7 +8212,8 @@ class GhostReconGUI:
         w = self.outputs["fileanalysis"]
         if not self.require(w, "strings"):
             return
-        report = os.path.join(self._fa_outdir(), "strings_interesting.txt")
+        self._fa_start_output("strings", files)
+        report = self._fa_report_path("strings_interesting", ".txt")
         stamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         summary, total, cap = [f"## strings run {stamp}"], 0, self.FA_SHOW_PER_LABEL
         for i, path in enumerate(files, 1):
@@ -8230,10 +8256,10 @@ class GhostReconGUI:
                 block.extend(lines[:self.FA_SHOW_ALL_MAX])
             self.append(w, "\n".join(block) + "\n")
         if len(summary) > 1:
-            with open(report, "a", encoding="utf-8", errors="replace") as f:
-                f.write("\n".join(summary) + "\n\n")
+            with open(report, "w", encoding="utf-8", errors="replace") as f:
+                f.write("\n".join(summary) + "\n")
         self.append(w, f"\n[+] strings done: {total} finding(s) across {len(files)} "
-                       f"file(s) -> {report}\n")
+                       f"file(s)" + (f" -> {report}" if len(summary) > 1 else "") + "\n")
         self.update_status(f"strings done: {total} finding(s).")
 
     # ---- trufflehog ---- #
@@ -8254,7 +8280,7 @@ class GhostReconGUI:
         w = self.outputs["fileanalysis"]
         if not self.require(w, "trufflehog"):
             return
-        fa = self._fa_outdir()
+        self._fa_start_output("trufflehog", files)
         targets, via = list(files), {}   # via: strings dump -> original file
         bins = [p for p in files if self._fa_kind(p) in ("binary", "utf16-text")]
         if opts["deep"] and bins and self.require(w, "strings"):
@@ -8280,9 +8306,9 @@ class GhostReconGUI:
                        f"{f' + {len(via)} strings dump(s)' if via else ''}> --json "
                        f"--results={results}{'' if opts['verify'] else ' --no-verification'}\n")
         self.update_status(f"trufflehog: scanning {len(targets)} file(s) ...")
-        jsonl = os.path.join(fa, "trufflehog_findings.jsonl")
+        jsonl = self._fa_report_path("trufflehog_findings", ".jsonl")
         found = []
-        with open(jsonl, "a") as jf:
+        with open(jsonl, "w") as jf:
             def on_line(line):
                 s = line.strip()
                 if not s:
@@ -8305,13 +8331,16 @@ class GhostReconGUI:
                     self.append(w, f"[!] trufflehog: {d.get('msg', '')} "
                                    f"{d.get('error', '')}\n")
             self.run_stream(cmd, w, on_line=on_line, echo=False)
+        if not found:
+            os.remove(jsonl)
         nver = sum(1 for d in found if d.get("Verified"))
         dets = {}
         for d in found:
             dets[d.get("DetectorName", "?")] = dets.get(d.get("DetectorName", "?"), 0) + 1
         self.append(w, f"\n[+] trufflehog done: {len(found)} finding(s), {nver} verified"
                        + (f"  ({', '.join(f'{k}: {v}' for k, v in sorted(dets.items()))})"
-                          if dets else "") + f"\n    JSON -> {jsonl}\n")
+                          if dets else "")
+                       + (f"\n    JSON -> {jsonl}" if found else "") + "\n")
         self.update_status(f"trufflehog done: {len(found)} finding(s), {nver} verified.")
 
     @staticmethod
