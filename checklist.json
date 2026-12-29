@@ -1,0 +1,4673 @@
+{
+ "title": "Web application testing checklist",
+ "url": "https://nebulous-gem-db8.notion.site/Advanced-Web-Application-Penetration-Testing-Checklist-42ed108d10ab81339548e5fcd0484dca",
+ "sections": [
+  {
+   "section": "Recon & Discovery",
+   "pages": [
+    {
+     "title": "Core checks",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab8150bd91feddae459cce",
+     "checks": [
+      [
+       "ad6874e7d6",
+       3,
+       "Fingerprint the stack (server, framework, language, WAF)"
+      ],
+      [
+       "9637921245",
+       3,
+       "Enumerate subdomains & horizontal scope"
+      ],
+      [
+       "1f05c304a5",
+       3,
+       "Content & endpoint discovery"
+      ],
+      [
+       "378d8b77b4",
+       3,
+       "Secrets & info leaks in client code / repos"
+      ],
+      [
+       "3b80c9788d",
+       3,
+       "Metafiles & policy endpoints"
+      ]
+     ]
+    },
+    {
+     "title": "Scope & run protocol",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab813b9f70d6c089f6fcf7",
+     "checks": [
+      [
+       "8adb2ea45d",
+       3,
+       "Gate before any active test"
+      ],
+      [
+       "946f95f7a7",
+       3,
+       "Set the required User-Agent tag on EVERY tool"
+      ],
+      [
+       "901e83253a",
+       3,
+       "Scope-driven run (recon.py --auto)"
+      ]
+     ]
+    },
+    {
+     "title": "Layer A — Apex / org discovery",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab812a9f06d2a98baad5f4",
+     "checks": [
+      [
+       "0a29a2ec93",
+       2,
+       "ASNs & owned IP space"
+      ],
+      [
+       "8e18e9903b",
+       2,
+       "Cert-scan & port-scan owned ranges"
+      ],
+      [
+       "d9ef521625",
+       2,
+       "Cloud cert search"
+      ],
+      [
+       "31a61bf16a",
+       2,
+       "Acquisitions & subsidiaries"
+      ],
+      [
+       "86a70a0791",
+       3,
+       "Reverse WHOIS / DNS / DMARC"
+      ],
+      [
+       "ffb0335762",
+       3,
+       "Lower-fidelity link pivots"
+      ]
+     ]
+    },
+    {
+     "title": "Layer B — Subdomain enumeration",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab81ef9a53e908aa138c5e",
+     "checks": [
+      [
+       "e05340f11c",
+       2,
+       "Scrape passive sources"
+      ],
+      [
+       "cae1a101d4",
+       2,
+       "GitHub (employees' personal repos = the gold)"
+      ],
+      [
+       "087b363ff9",
+       2,
+       "Brute force + resolvers (dnsx)"
+      ],
+      [
+       "ddd996a22b",
+       2,
+       "Recursive label-brute (Hussein Daher, 3 rounds)"
+      ],
+      [
+       "c758bc0d3d",
+       3,
+       "Permutations"
+      ],
+      [
+       "4659eb2533",
+       3,
+       "DNS TXT → SaaS tenants + takeover"
+      ]
+     ]
+    },
+    {
+     "title": "Shodan pivots & origin-IP / WAF evasion",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab811c847ff6ccb08cec49",
+     "checks": [
+      [
+       "718d63e41e",
+       2,
+       "Cert / title / favicon pivots"
+      ],
+      [
+       "a63fb78449",
+       2,
+       "Pull Shodan hits without false positives"
+      ],
+      [
+       "6ebaa58a27",
+       1,
+       "Clone-before-403 (Orwa P1 pattern)"
+      ],
+      [
+       "96868bb1fb",
+       2,
+       "Origin IP & test-through"
+      ],
+      [
+       "a325abb166",
+       3,
+       "WAF-tolerance tricks (confirm real bugs only, if allowed)"
+      ]
+     ]
+    },
+    {
+     "title": "Layer C — Live hosts, ports & fingerprint",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab8110875fda761d011d54",
+     "checks": [
+      [
+       "230ff15ad0",
+       2,
+       "httpx probe (Orwa's port list)"
+      ],
+      [
+       "9da82d22b6",
+       1,
+       "Odd/extra ports = their own host"
+      ],
+      [
+       "00fa5ad599",
+       2,
+       "Edge 403 vs app 403"
+      ],
+      [
+       "810ee0d6df",
+       2,
+       "Fingerprint the stack (C8)"
+      ],
+      [
+       "7f93ae6bdb",
+       3,
+       "Screenshots for triage"
+      ]
+     ]
+    },
+    {
+     "title": "Deep content discovery",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab81029a26e3c4bb155cf8",
+     "checks": [
+      [
+       "84693f5376",
+       2,
+       "Gather every known URL first (passive)"
+      ],
+      [
+       "416ab05b00",
+       2,
+       "Active crawl (authenticated when possible)"
+      ],
+      [
+       "1d383289a3",
+       2,
+       "Directory & file brute (tech-matched, recurse)"
+      ],
+      [
+       "a288e74ee6",
+       1,
+       "Response handling"
+      ]
+     ]
+    },
+    {
+     "title": "Deep JavaScript analysis",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab81259719f054da3dee40",
+     "checks": [
+      [
+       "6976353e1e",
+       2,
+       "Collect every JS file"
+      ],
+      [
+       "ce36c3a782",
+       1,
+       "Reconstruct source (source maps)"
+      ],
+      [
+       "3a6ae0457a",
+       2,
+       "Extract endpoints with redundancy"
+      ],
+      [
+       "c0d3a3fd13",
+       1,
+       "Client config objects & secrets"
+      ]
+     ]
+    },
+    {
+     "title": "API schema & GraphQL discovery",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab81ce8e59e204d7251dfb",
+     "checks": [
+      [
+       "75551ad0db",
+       2,
+       "OpenAPI / Swagger"
+      ],
+      [
+       "989851d4ed",
+       1,
+       "GraphQL introspection (or field-suggestion when off)"
+      ],
+      [
+       "f8ad319258",
+       3,
+       "gRPC-web / tRPC / JSON-RPC"
+      ]
+     ]
+    },
+    {
+     "title": "Parameter discovery",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab8175affbdfbc590f97bb",
+     "checks": [
+      [
+       "cdfbc4f447",
+       2,
+       "Arjun / x8 on dynamic endpoints"
+      ],
+      [
+       "39e0e0126d",
+       2,
+       "Empty-200 → fuzz param names with a valid value pinned"
+      ],
+      [
+       "f264869fe3",
+       2,
+       "Map params to bug classes"
+      ]
+     ]
+    },
+    {
+     "title": "403 bypass",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab817e88d2f79bb04f7123",
+     "checks": [
+      [
+       "469cc68b00",
+       1,
+       "Path tricks"
+      ],
+      [
+       "061aad9731",
+       1,
+       "Header tricks"
+      ],
+      [
+       "113294911a",
+       2,
+       "Method / proto"
+      ]
+     ]
+    },
+    {
+     "title": "Quick-hits misconfig sweep",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab81879aa0de7e72fc4668",
+     "checks": [
+      [
+       "469e6ba4c9",
+       2,
+       "Exposed VCS / config / secrets"
+      ]
+     ]
+    },
+    {
+     "title": "IIS / ASP.NET deep dive",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab81589a2aebd3aa4eca08",
+     "checks": [
+      [
+       "39a9eabb2d",
+       2,
+       "Short-name (8.3) enumeration"
+      ],
+      [
+       "3fe2906836",
+       2,
+       "Complete the names"
+      ],
+      [
+       "dd5ef9d1bf",
+       2,
+       "Don't skip 403 folders + debug handlers"
+      ],
+      [
+       "e03fe1d391",
+       1,
+       "machineKey → ViewState RCE"
+      ]
+     ]
+    },
+    {
+     "title": "Triage — where to look first",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab81a0ad9df892b88a215f",
+     "checks": [
+      [
+       "e514d05ed4",
+       2,
+       "Score & shortlist"
+      ],
+      [
+       "253896d384",
+       2,
+       "High vs Low"
+      ]
+     ]
+    },
+    {
+     "title": "Continuous monitoring",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab81708faaf64aa0e02678",
+     "checks": [
+      [
+       "31e14c18b0",
+       2,
+       "Daily diff run"
+      ],
+      [
+       "dc3f7521e9",
+       2,
+       "CT-log & revisit"
+      ]
+     ]
+    },
+    {
+     "title": "Recon decision tree",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab818290b5f2124207bf2c",
+     "checks": [
+      [
+       "2341e943aa",
+       2,
+       "Signal → do this"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "section": "By functionality",
+   "pages": [
+    {
+     "title": "Cart / add-to-cart",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab81d3aa0bfd9b6190c71b",
+     "checks": [
+      [
+       "847025cbe9",
+       1,
+       "Price / amount tampering"
+      ],
+      [
+       "4e8aaa2951",
+       1,
+       "Negative / overflow quantity"
+      ],
+      [
+       "bdab81e232",
+       1,
+       "Cart IDOR (read/modify others' cart)"
+      ],
+      [
+       "3e20da547b",
+       2,
+       "Add out-of-stock / restricted / hidden item"
+      ],
+      [
+       "507ae1b810",
+       2,
+       "Coupon reuse / stacking / race in cart"
+      ],
+      [
+       "0e5d0b5d57",
+       2,
+       "Currency / rounding abuse"
+      ],
+      [
+       "09018e94b5",
+       2,
+       "Mass-assignment on cart item"
+      ],
+      [
+       "017d48818a",
+       3,
+       "Stored XSS via cart notes / gift message"
+      ],
+      [
+       "8a7bedb916",
+       2,
+       "Race: cart → checkout stock / limit"
+      ],
+      [
+       "28187e533b",
+       1,
+       "Price / quantity / amount tampering (negative, zero, currency) · H1 #1089978 (Shopify PoS) · #2552027 (Shopify free checkout)"
+      ],
+      [
+       "5ece137f82",
+       2,
+       "Saved / abandoned-cart stale pricing abuse · H1 #336131 (Shopify)"
+      ],
+      [
+       "728c0dd74c",
+       2,
+       "CSRF add/remove cart items · H1 #6378 (Khan) · #540382 (TomTom)"
+      ],
+      [
+       "7a52d31ea6",
+       1,
+       "Stored / reflected XSS in cart & address fields · H1 #411690 (AAF, 244 votes)"
+      ],
+      [
+       "400cb99aa5",
+       2,
+       "Checkout-router IDOR / brute → read others' orders & payment · H1 #271176 (Lyst)"
+      ]
+     ]
+    },
+    {
+     "title": "Checkout / payment",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab8108bff7d7ee78fc03ff",
+     "checks": [
+      [
+       "5c0d1a22fa",
+       1,
+       "Final-price tamper post-pricing"
+      ],
+      [
+       "722d0dc20c",
+       1,
+       "Payment-amount / currency manipulation"
+      ],
+      [
+       "29894f0731",
+       1,
+       "Shipping / tax / fee removal & negative lines"
+      ],
+      [
+       "03e8785c8b",
+       1,
+       "Skip-payment / state jump"
+      ],
+      [
+       "b192b53498",
+       1,
+       "Payment-callback / webhook forgery"
+      ],
+      [
+       "9c1f315120",
+       2,
+       "Coupon / gift-card / store-credit abuse at pay"
+      ],
+      [
+       "5b931aba0e",
+       1,
+       "Order IDOR (view/modify others' orders)"
+      ],
+      [
+       "f385ee9c70",
+       2,
+       "Refund / chargeback logic"
+      ],
+      [
+       "2c51125271",
+       2,
+       "Tax-exempt / region / B2B bypass"
+      ],
+      [
+       "ddc2de8128",
+       3,
+       "Stored XSS in billing / shipping fields"
+      ],
+      [
+       "f0a41373b0",
+       1,
+       "Coupon / promo redemption-limit race · H1 #1717650 (Stripe, 55 votes)"
+      ],
+      [
+       "ec466081d5",
+       1,
+       "Price / amount tampering at checkout · H1 #316789 (Starbucks gift card) · #1089978 (Shopify)"
+      ],
+      [
+       "d5c68e54ff",
+       1,
+       "IDOR to others' order / payment info · H1 #1323406 (Affirm, $500)"
+      ],
+      [
+       "fb7176ccd6",
+       1,
+       "Unauthenticated stored XSS on the checkout page · H1 #189378 (Shopify)"
+      ],
+      [
+       "390cba3c05",
+       2,
+       "postMessage / analytics JS injection on checkout · H1 #1081167 (Shopify, $1,600)"
+      ],
+      [
+       "898e00c798",
+       2,
+       "GraphQL / privilege read of sensitive checkout data · H1 #1091303 (Shopify POS PINs)"
+      ],
+      [
+       "5d66ad69e9",
+       2,
+       "Bypass one-time checkout page → payment disclosure · H1 #271176 (Lyst)"
+      ]
+     ]
+    },
+    {
+     "title": "Search",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab811fb067d25cd86d7397",
+     "checks": [
+      [
+       "1cd0146d3a",
+       1,
+       "SQLi / NoSQLi in the query"
+      ],
+      [
+       "f2f117ab13",
+       2,
+       "Reflected XSS in the query echo"
+      ],
+      [
+       "249c3b6ac9",
+       1,
+       "Search returns cross-user / restricted data"
+      ],
+      [
+       "3ccb043ed1",
+       2,
+       "SSTI / expression injection in the query"
+      ],
+      [
+       "bf12195b96",
+       2,
+       "Elasticsearch / Lucene / query-DSL injection"
+      ],
+      [
+       "ff1a47b458",
+       3,
+       "ReDoS / resource exhaustion"
+      ],
+      [
+       "4088dbf1f5",
+       2,
+       "IDOR via search filters / facets"
+      ],
+      [
+       "1ba3e69a9f",
+       3,
+       "Autocomplete / suggest enumeration"
+      ],
+      [
+       "ad043f537f",
+       1,
+       "Reflected / stored XSS in search (incl. parameter pollution) · H1 #1632119 (Glassdoor) · #1537149 (Automattic)"
+      ],
+      [
+       "725b56dfd5",
+       1,
+       "SQLi in search · H1 #1893800 (HackerOne CVE search) · #381758 (DoD)"
+      ],
+      [
+       "e4d5e37f7f",
+       1,
+       "Authorization bypass in the search index → private data leak · H1 #710006 (GitLab Elasticsearch) · #1218680 (Elastic)"
+      ],
+      [
+       "fb8e175add",
+       2,
+       "Reflected file download via search API · H1 #158505 (Instacart)"
+      ],
+      [
+       "651ed74b1c",
+       2,
+       "Search-driven info disclosure / indexed secrets · H1 #491473 (Twitter) · #3986 (HackerOne dork)"
+      ],
+      [
+       "8c52562678",
+       3,
+       "ReDoS / resource-exhaustion via crafted query · H1 #993582 (CS Money)"
+      ]
+     ]
+    },
+    {
+     "title": "File-upload feature",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab81769426f4e9af3aa43c",
+     "checks": [
+      [
+       "28429e1488",
+       1,
+       "Executable upload / extension & type bypass"
+      ],
+      [
+       "2f6b3ab373",
+       1,
+       "Path traversal in filename"
+      ],
+      [
+       "078c3cf3ed",
+       1,
+       "EXIF / metadata & SVG XSS retained"
+      ],
+      [
+       "9a698eabd1",
+       1,
+       "Cross-user file access (IDOR) / unauth URL"
+      ],
+      [
+       "8873f98d9e",
+       2,
+       "XXE / formula / zip-slip via parsed files"
+      ],
+      [
+       "05592cc9f7",
+       2,
+       "Content-type / magic-byte confusion & polyglot"
+      ],
+      [
+       "5ab52fab9d",
+       3,
+       "Size / count / DoS limits"
+      ],
+      [
+       "bf4145da48",
+       2,
+       "SSRF via import-by-URL / remote fetch"
+      ],
+      [
+       "389e3b48f7",
+       1,
+       "Webshell via extension / content-type bypass → RCE · H1 #506646 (Starbucks, 688 votes) · #900179 (DoD)"
+      ],
+      [
+       "94bd8535ef",
+       1,
+       "XXE via image XMP metadata / SVG upload · H1 #836877 (Informatica, 138 votes) · #845832 (Lab45)"
+      ],
+      [
+       "8b9872b8d5",
+       1,
+       "Path traversal / arbitrary file overwrite via filename or storage key · H1 #671605 (Mail.ru, $750) · #3580511 (Rails ActiveStorage)"
+      ],
+      [
+       "d3b6dd9ed3",
+       1,
+       "Stored XSS via SVG / HTML upload or unsanitized filename · H1 #263109 (WordPress/Buddypress)"
+      ],
+      [
+       "5e6e985a28",
+       2,
+       "IDOR on uploaded attachments · H1 #2442008 (HackerOne, 340 votes) · #916704 (Nextcloud)"
+      ],
+      [
+       "4b6e96a27f",
+       2,
+       "SSRF via upload-from-URL · H1 #501084 (Rocket.Chat)"
+      ],
+      [
+       "14613fb874",
+       3,
+       "Image-verification bypass / full-path disclosure · H1 #145604 & #87505 (Nextcloud/ownCloud)"
+      ]
+     ]
+    },
+    {
+     "title": "Comments / reviews / UGC",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab81af9332cdab24478982",
+     "checks": [
+      [
+       "7dbd4764fe",
+       1,
+       "Stored XSS in content / markdown / rich-text"
+      ],
+      [
+       "81c31435bc",
+       1,
+       "Post / edit / delete as another user (IDOR)"
+      ],
+      [
+       "4204eefd49",
+       2,
+       "Rating / vote manipulation & race"
+      ],
+      [
+       "c5d389b756",
+       2,
+       "Markdown / link injection & open redirect"
+      ],
+      [
+       "d85ff7ede3",
+       2,
+       "IDOR on draft / private / hidden content"
+      ],
+      [
+       "ec761333d8",
+       3,
+       "Mass-assignment (pin / feature / approve)"
+      ],
+      [
+       "599e8a2e6a",
+       2,
+       "Injection in content processed server-side"
+      ],
+      [
+       "1a860abbc3",
+       1,
+       "Stored XSS in comment / review body (markdown / HTML / emoticon parsing) · H1 #429298 (Chaturbate)"
+      ],
+      [
+       "3bf0d76a74",
+       2,
+       "Hard-coded API key leaked via the embed / UGC feature · H1 #2353237 (Reddit, 238 votes)"
+      ],
+      [
+       "49922b5925",
+       2,
+       "SSRF / blind request via link unfurling or preview"
+      ],
+      [
+       "4ae54d120d",
+       2,
+       "IDOR edit / delete others' comments or reviews"
+      ],
+      [
+       "50c702937c",
+       2,
+       "Markdown / HTML injection → content spoofing / open redirect"
+      ],
+      [
+       "9bc77844af",
+       3,
+       "CSV / formula injection in review exports"
+      ]
+     ]
+    },
+    {
+     "title": "Invite / team / member management",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab818cacb0db31c1517697",
+     "checks": [
+      [
+       "5319dea1ef",
+       1,
+       "Self-grant elevated role on invite/join"
+      ],
+      [
+       "e81d45d29c",
+       1,
+       "Invite IDOR / cross-org add"
+      ],
+      [
+       "48d3b744b7",
+       1,
+       "Invite-token reuse / forge / predictable"
+      ],
+      [
+       "9df135a0e0",
+       2,
+       "Remove / downgrade owner or last-admin"
+      ],
+      [
+       "2227af030b",
+       2,
+       "Email-domain auto-join trust"
+      ],
+      [
+       "3a40fcd5d9",
+       2,
+       "Mass-assignment on the member object"
+      ],
+      [
+       "4876a87dba",
+       2,
+       "Seat / quota / billing bypass"
+      ],
+      [
+       "bd21a97402",
+       3,
+       "Stored XSS in org/team/member names"
+      ],
+      [
+       "7c7c998246",
+       1,
+       "Hidden-admin via duplicate invite with different roles · H1 #1596663 (Reddit, 186 votes)"
+      ],
+      [
+       "18a541dc92",
+       1,
+       "Role mass-assignment at invite / accept"
+      ],
+      [
+       "dfc077c037",
+       1,
+       "Invite-accept without email match → join arbitrary org · H1 #915110 (Automattic CrowdSignal) · #1716016 (Slack)"
+      ],
+      [
+       "79d23c5fae",
+       2,
+       "Pending-invite limit / seat bypass · H1 #3102890 (Dust)"
+      ],
+      [
+       "566bad79ab",
+       2,
+       "Member can perform owner-only actions / elevate self or others"
+      ],
+      [
+       "32c7cd0d08",
+       2,
+       "Invite link reuse / no expiry / token guess"
+      ],
+      [
+       "635e75d834",
+       3,
+       "Email / template injection in the invite message"
+      ]
+     ]
+    },
+    {
+     "title": "Export / import / data",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab81aab209e31898f51b91",
+     "checks": [
+      [
+       "2bece4b395",
+       1,
+       "Export another user's / org's data (IDOR)"
+      ],
+      [
+       "118a8bfe9a",
+       1,
+       "CSV / formula injection in export"
+      ],
+      [
+       "56db738bca",
+       1,
+       "SSRF / XXE via import"
+      ],
+      [
+       "27f6252f51",
+       2,
+       "Mass-assignment / overwrite via import"
+      ],
+      [
+       "7b1a9e281c",
+       2,
+       "Export job IDOR / link leakage"
+      ],
+      [
+       "c694f246cd",
+       3,
+       "Zip-slip / path traversal on import archive"
+      ],
+      [
+       "d1ea85a1c8",
+       2,
+       "Over-export (excessive fields)"
+      ],
+      [
+       "df996e810d",
+       1,
+       "RCE via project / bulk import · H1 #1609965 (GitLab, $33,510) · #1672388 (GitLab)"
+      ],
+      [
+       "5f1e535b4b",
+       1,
+       "Arbitrary file read / path traversal during import · H1 #1132378 (GitLab, $16,000)"
+      ],
+      [
+       "553def10e9",
+       2,
+       "CSV / spreadsheet formula injection in exports · H1 #277525 (WordCamp Talks)"
+      ],
+      [
+       "57c392f0b7",
+       2,
+       "XXE via imported XML / Office file"
+      ],
+      [
+       "d8f6b17508",
+       2,
+       "SSRF via import-from-URL"
+      ],
+      [
+       "1c97ca8f7d",
+       2,
+       "IDOR to export another tenant's data"
+      ],
+      [
+       "3e39707657",
+       3,
+       "Zip-slip / decompression bomb on import"
+      ]
+     ]
+    },
+    {
+     "title": "Notifications / webhooks",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab8148a6f8edc9777c53b0",
+     "checks": [
+      [
+       "97e2032762",
+       1,
+       "SSRF via webhook / callback URL"
+      ],
+      [
+       "27719fd84d",
+       1,
+       "Webhook IDOR / cross-tenant delivery"
+      ],
+      [
+       "14a349e3ee",
+       2,
+       "Notification spoof / injection (email / SMS)"
+      ],
+      [
+       "fe56d0ec43",
+       2,
+       "Notification as an oracle / data leak"
+      ],
+      [
+       "70c1bf023f",
+       2,
+       "Webhook signature / replay (inbound)"
+      ],
+      [
+       "6dc67f967f",
+       3,
+       "Notification flooding / cost abuse"
+      ],
+      [
+       "ca65f41140",
+       3,
+       "Stored XSS via webhook / notification name"
+      ],
+      [
+       "72650b5bc1",
+       1,
+       "SSRF via webhook URL → cloud metadata · H1 #243277 (Mixmax) · #2301565 (HackerOne, $2,500)"
+      ],
+      [
+       "a77d0241b4",
+       2,
+       "Allow-list / parser bypass on the webhook URL (DNS rebinding, CRLF)"
+      ],
+      [
+       "03e4ef97af",
+       2,
+       "Access control: low-permission staff edit/delete webhooks & notifications · H1 #431633 & #1102660 (Shopify)"
+      ],
+      [
+       "6761a83c31",
+       2,
+       "Missing webhook signing / secret → forge or hijack"
+      ],
+      [
+       "3337762d70",
+       3,
+       "Notification content / template injection"
+      ]
+     ]
+    },
+    {
+     "title": "Support tickets / chat",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab8127ad78f5f15fcfdc05",
+     "checks": [
+      [
+       "373c61b747",
+       1,
+       "Blind / stored XSS to the agent"
+      ],
+      [
+       "2d9f820a95",
+       1,
+       "Ticket IDOR (read others' tickets)"
+      ],
+      [
+       "774639e71c",
+       1,
+       "Email-domain / portal auto-join to agent"
+      ],
+      [
+       "9047f26405",
+       2,
+       "Attachment access (unauth / IDOR)"
+      ],
+      [
+       "508daf5753",
+       2,
+       "Reply / append as another user (IDOR)"
+      ],
+      [
+       "2138a9ee21",
+       2,
+       "Injection via ticket into backend (SSTI / CRLF)"
+      ],
+      [
+       "bafa9f518f",
+       3,
+       "Status / priority / assignment tamper"
+      ],
+      [
+       "cfbeacc46d",
+       1,
+       "Blind stored XSS via ticket / chat → agent & admin panel · H1 #1339034 (Judge.me) · #878145 (Topcoder)"
+      ],
+      [
+       "85a3e4647e",
+       2,
+       "IDOR to read others' tickets / attachments"
+      ],
+      [
+       "285dc519b0",
+       2,
+       "Malicious file upload in a ticket → XSS / RCE"
+      ],
+      [
+       "737504c9fe",
+       2,
+       "Agent impersonation / reply-thread (email) injection"
+      ],
+      [
+       "9ce60b6ebb",
+       2,
+       "SSRF via chat link-preview / avatar fetch"
+      ],
+      [
+       "2ffca36269",
+       3,
+       "Ticket enumeration / HTML injection in chat"
+      ]
+     ]
+    },
+    {
+     "title": "Registration / Signup",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab814c96fff5fd66945736",
+     "checks": [
+      [
+       "cf0d31b93b",
+       1,
+       "Mass-assignment (role / verified / plan / balance)"
+      ],
+      [
+       "6d4a3af6c6",
+       1,
+       "Pre-registration / email-normalization takeover"
+      ],
+      [
+       "37f66cf18f",
+       2,
+       "Weak password & client-only policy"
+      ],
+      [
+       "1a69b58354",
+       3,
+       "User / email enumeration"
+      ],
+      [
+       "41d8197b40",
+       1,
+       "Account usable without email verification"
+      ],
+      [
+       "fee88e282c",
+       1,
+       "Response / flag manipulation at signup"
+      ],
+      [
+       "b7c7361203",
+       2,
+       "Account-creation abuse / no rate limit"
+      ],
+      [
+       "d479ded227",
+       3,
+       "CAPTCHA bypass on signup"
+      ],
+      [
+       "4783e4e726",
+       1,
+       "Stored / blind XSS in signup fields"
+      ],
+      [
+       "f456a648a0",
+       2,
+       "SSTI in a name field rendered into the welcome email"
+      ],
+      [
+       "57752fd6e8",
+       1,
+       "Host-header poisoning of the verification / activation link"
+      ],
+      [
+       "b552bce022",
+       1,
+       "SQLi / NoSQLi in signup fields"
+      ],
+      [
+       "8821d84692",
+       2,
+       "Race condition — duplicate account / username"
+      ],
+      [
+       "0f6e9b0c98",
+       2,
+       "CSRF on registration"
+      ],
+      [
+       "7136297f1e",
+       2,
+       "Open redirect via the post-signup next / redirect param"
+      ],
+      [
+       "e215fbdbbe",
+       2,
+       "Username impersonation (unicode / homoglyph / whitespace)"
+      ],
+      [
+       "02b7c83257",
+       3,
+       "Internal / disposable / plus-address signup for privilege"
+      ],
+      [
+       "c0324c968c",
+       2,
+       "Parameter pollution / content-type confusion"
+      ],
+      [
+       "621c9780ff",
+       1,
+       "Re-registration of an existing email → username leak → reset → ATO · H1 #785833 (Reddit)"
+      ],
+      [
+       "7ccf0e033a",
+       1,
+       "Pre-confirm email change → confirmation-link mis-delivery → arbitrary email confirm → SSO master-password ATO · H1 #791775 (Shopify, 1922 votes)"
+      ],
+      [
+       "db669ec974",
+       1,
+       "Hidden EmailAddress param swap on provision endpoint → auto-login into existing account + trial reset · H1 #2718253 (Insightly, 148 votes)"
+      ],
+      [
+       "d4269fbd94",
+       1,
+       "Response manipulation on the exist-email / success signal → 0-click ATO · H1 #1994227 (IBM, critical)"
+      ],
+      [
+       "dbb9d3923b",
+       2,
+       "SSTI in First Name → executed in the server-rendered welcome email → RCE · H1 #1104349 (Glovo, high)"
+      ],
+      [
+       "514272d88f",
+       2,
+       "HTTP request smuggling on the registration endpoint · H1 #866382 (Brave, high)"
+      ]
+     ]
+    },
+    {
+     "title": "Login",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab8173b245e810f86d151d",
+     "checks": [
+      [
+       "1a5f9e7514",
+       1,
+       "Auth-bypass via response / flag tampering"
+      ],
+      [
+       "111b0cdbc7",
+       1,
+       "SQLi / NoSQLi auth bypass"
+      ],
+      [
+       "8f2e304ff2",
+       1,
+       "Credential brute / stuffing (limit bypass)"
+      ],
+      [
+       "3d2c496de4",
+       1,
+       "Pre-2FA / partial-session reuse"
+      ],
+      [
+       "b5851a4493",
+       2,
+       "OAuth / SSO path skips local controls"
+      ],
+      [
+       "ac8ce976ac",
+       2,
+       "Username / email enumeration"
+      ],
+      [
+       "739249d018",
+       2,
+       "CAPTCHA / lockout bypass"
+      ],
+      [
+       "1e7ffb85d0",
+       2,
+       "Session fixation / cookie not rotated"
+      ],
+      [
+       "e1af372f10",
+       3,
+       "Password field handling (length / null / case / unicode)"
+      ],
+      [
+       "14b1608e08",
+       3,
+       "Login CSRF"
+      ],
+      [
+       "da6a9452f5",
+       2,
+       "Default / weak / reused credentials"
+      ],
+      [
+       "ed97f9103a",
+       1,
+       "SQLi authentication bypass on the login query · H1 #1069335 class"
+      ],
+      [
+       "7c2710eb28",
+       1,
+       "Login CSRF (token not verified) → forced login → victim data capture · H1 #834366 (HackerOne, $500)"
+      ],
+      [
+       "76d31d6cd0",
+       1,
+       "No rate-limit / lockout → credential brute AND account-lock DoS · H1 #1023635 (Mail.ru) · #1582778 (Reddit, critical)"
+      ],
+      [
+       "0f2ff863c8",
+       1,
+       "Response manipulation on login → auth / 2FA-gate bypass"
+      ],
+      [
+       "e14a3f85f2",
+       2,
+       "JWT weaknesses in the session token issued at login"
+      ],
+      [
+       "cfc9a93eaa",
+       2,
+       "CORS misconfig on a post-login endpoint → cross-origin token/data theft · H1 #768151 (DoD)"
+      ]
+     ]
+    },
+    {
+     "title": "Forgot / reset password",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab81bf8fb4e2879a3ac0be",
+     "checks": [
+      [
+       "03c1a188a7",
+       1,
+       "Token not bound to the account"
+      ],
+      [
+       "931f13cc2e",
+       1,
+       "Host-header / link poisoning"
+      ],
+      [
+       "c94fe34257",
+       1,
+       "Weak / brute / reusable reset code"
+      ],
+      [
+       "fa67a19b34",
+       1,
+       "Token leak (response / redirect / Referer)"
+      ],
+      [
+       "168e646dd6",
+       1,
+       "Account / email parameter tampering"
+      ],
+      [
+       "95eda01ab1",
+       2,
+       "No rate limit on reset request (email bomb / abuse)"
+      ],
+      [
+       "4165fde6ed",
+       2,
+       "Token expiry / reuse / invalidation"
+      ],
+      [
+       "7d3c0199c8",
+       2,
+       "Reset doesn't kill sessions / 2FA"
+      ],
+      [
+       "eeaf68173e",
+       2,
+       "User enumeration via reset"
+      ],
+      [
+       "a764db5f1e",
+       3,
+       "Injection in reset fields / email"
+      ],
+      [
+       "d2d9b3a951",
+       1,
+       "Host-header poisoning of the reset link → token to attacker host → ATO · H1 #226659 (Concrete CMS)"
+      ],
+      [
+       "d2e1051693",
+       1,
+       "Reset token leaked via Referer to a third party → ATO · H1 #2133308 (Liberapay)"
+      ],
+      [
+       "6578e0ddd2",
+       1,
+       "IDOR email-change → forgot-password → ATO · H1 #950881 (Atavist) · #969223 (DoD)"
+      ],
+      [
+       "c86b7bdb21",
+       1,
+       "Locked/hidden email field editable via API → reset to attacker email · H1 #3766455 (Yelp, 76 votes)"
+      ],
+      [
+       "5f5c3f5268",
+       2,
+       "Reset link does not expire / reusable after use or email change · H1 #8082 · #22858 · #243594"
+      ],
+      [
+       "79d75ddcd6",
+       2,
+       "CSRF on the reset-submit (set new password) · H1 #1086752 (OpenMage)"
+      ],
+      [
+       "15c9c6760b",
+       2,
+       "Reset token weak / returned in response / response-manipulated"
+      ]
+     ]
+    },
+    {
+     "title": "2FA / MFA",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab817b8b12e2f7257ba9de",
+     "checks": [
+      [
+       "7585bacf0d",
+       1,
+       "Reach post-2FA state without a code"
+      ],
+      [
+       "002b343cef",
+       1,
+       "Brute / default / null / reusable OTP"
+      ],
+      [
+       "34a776f45c",
+       1,
+       "Disable 2FA without re-auth (CVE-2025-8850 class)"
+      ],
+      [
+       "d5249c4b4c",
+       1,
+       "Set attacker TOTP on victim during enroll (IDOR)"
+      ],
+      [
+       "e6a2a47162",
+       1,
+       "Backup-code brute / reuse"
+      ],
+      [
+       "bc89eb44cc",
+       2,
+       "Response / flag forge on verify"
+      ],
+      [
+       "791e606973",
+       2,
+       "Remember-device forge / non-expiry"
+      ],
+      [
+       "c6f25f08b1",
+       2,
+       "Old sessions survive 2FA enable"
+      ],
+      [
+       "7a92386fec",
+       2,
+       "2FA not enforced on all surfaces"
+      ],
+      [
+       "8ddf2a91b2",
+       3,
+       "Clickjacking the disable-2FA control"
+      ],
+      [
+       "f1fa954846",
+       1,
+       "2FA bypass via response manipulation on the verify step · H1 #2962527 (DoD)"
+      ],
+      [
+       "3b400dd715",
+       1,
+       "OTP brute-force — no rate limit on the verify endpoint"
+      ],
+      [
+       "1d0dd74a1e",
+       1,
+       "2FA not enforced on an alternate path (forced browsing / token-before-OTP)"
+      ],
+      [
+       "d515e8bde6",
+       2,
+       "OTP reuse / no invalidation · H1 #2529780 (HackerOne)"
+      ],
+      [
+       "8c4e3278f4",
+       2,
+       "Disable / reset 2FA without re-authentication (CSRF / IDOR) · H1 #1276373 (Algolia)"
+      ],
+      [
+       "163f8d1972",
+       2,
+       "\"Remember this device\" cookie forgeable / static → skip 2FA"
+      ],
+      [
+       "ed79350251",
+       3,
+       "OTP / enrollment secret leaked in response"
+      ]
+     ]
+    },
+    {
+     "title": "OAuth / SSO / social login",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab8115b2cee796d71d76c9",
+     "checks": [
+      [
+       "e4faeb630e",
+       1,
+       "redirect_uri validation bypass (authorization-code theft)"
+      ],
+      [
+       "c500aa0d11",
+       1,
+       "Missing / unvalidated state (OAuth CSRF / forced linking)"
+      ],
+      [
+       "585d4eedc2",
+       1,
+       "Email-trust / unverified IdP email (pre-ATO)"
+      ],
+      [
+       "9e0b92e41c",
+       1,
+       "Account-linking takeover"
+      ],
+      [
+       "dbfdacd3f4",
+       2,
+       "Code / token reuse & leakage"
+      ],
+      [
+       "693b90ff55",
+       2,
+       "id_token / JWT validation gaps"
+      ],
+      [
+       "10e7bacaff",
+       2,
+       "Scope / consent escalation"
+      ],
+      [
+       "fa921f661c",
+       2,
+       "Open redirect inside the OAuth flow"
+      ],
+      [
+       "17937060f9",
+       3,
+       "Login CSRF via social"
+      ],
+      [
+       "abf8b4c9eb",
+       1,
+       "Pre-account-takeover via OAuth email trust · H1 #1074047 (Bumble, 90 votes) · #1815463 (Reddit)"
+      ],
+      [
+       "0c0fa4bcf9",
+       1,
+       "redirect_uri path traversal → auth-code leak via Analytics/Referer → ATO · H1 #1861974 (pixiv, $2,000)"
+      ],
+      [
+       "32b38b6eb5",
+       1,
+       "CSRF set-password on a social-only account · H1 #442901 (Khan Academy, 184 votes)"
+      ],
+      [
+       "b68a509b8d",
+       1,
+       "Missing state → login CSRF / forced account-linking · H1 #265943 (Snapchat, $7,500) · #170552 (HackerOne, $2,500)"
+      ],
+      [
+       "1ca3f8ed86",
+       2,
+       "access_token / code theft via open redirect or referrer hashfragment · H1 #3596 (Phabricator) · #265943"
+      ],
+      [
+       "7b37a66e32",
+       2,
+       "email_verified not checked on OAuth grant → verification-bypass ATO on 3rd parties · H1 #922456 (GitLab, $3,000)"
+      ],
+      [
+       "7cc55654ca",
+       3,
+       "Third-party association persists after disconnect · H1 #241623 (Weblate)"
+      ]
+     ]
+    },
+    {
+     "title": "Email verification",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab81a98dd0fb52bdeff236",
+     "checks": [
+      [
+       "123c35c44d",
+       1,
+       "Account usable without verifying"
+      ],
+      [
+       "46d130b0db",
+       1,
+       "Verification flag flip / forced-verify"
+      ],
+      [
+       "1738911baf",
+       1,
+       "Host-header poisoning of the verify link"
+      ],
+      [
+       "6927e0f069",
+       1,
+       "Verify-code reuse / brute / default"
+      ],
+      [
+       "87245dde06",
+       2,
+       "Verify token not bound / predictable"
+      ],
+      [
+       "9f49b3416d",
+       2,
+       "Change-email re-uses the verify weakness"
+      ],
+      [
+       "7461ca3cd0",
+       2,
+       "No rate limit on resend (email bomb)"
+      ],
+      [
+       "ee9c264fdf",
+       3,
+       "Injection in verify fields / email"
+      ],
+      [
+       "1cf3536907",
+       1,
+       "Confirm an email you don't own via leaked confirmation token · H1 #229619 (Shopify, 76 votes)"
+      ],
+      [
+       "ad339ba0d4",
+       1,
+       "Verification token exposed via API / monitoring endpoint · H1 #2712583 & #2387297 (Mozilla, 85/93 votes)"
+      ],
+      [
+       "c3adddb99b",
+       1,
+       "CSRF change-email before confirmation → ATO · H1 #419891 & #538800 (Khan Academy)"
+      ],
+      [
+       "e345e84b4f",
+       2,
+       "Verification not enforced / account usable unverified · H1 #90643 (ownCloud) · #1607645 (LinkedIn)"
+      ],
+      [
+       "934a40cb81",
+       2,
+       "Old verify link still valid after email change / reusable to verify others · H1 #51166 (IRCCloud) · #244636 (WakaTime)"
+      ],
+      [
+       "e410048ccd",
+       2,
+       "Response manipulation on the verify step · H1 #2387297 (Mozilla)"
+      ],
+      [
+       "2099cd9f8e",
+       3,
+       "Homoglyph / confusable confirmation confusion · H1 #156542 (Gratipay)"
+      ]
+     ]
+    },
+    {
+     "title": "Change password",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab81a9a242f01b99b6f2ce",
+     "checks": [
+      [
+       "4e2fc99268",
+       1,
+       "No current-password required"
+      ],
+      [
+       "1a7e348f5a",
+       1,
+       "Change-password IDOR"
+      ],
+      [
+       "55b9fdb932",
+       1,
+       "CSRF on change-password"
+      ],
+      [
+       "017a1f8715",
+       2,
+       "Current-password check is client-only / bypassable"
+      ],
+      [
+       "fbfba3d64d",
+       2,
+       "Sessions / tokens survive the change"
+      ],
+      [
+       "2f5b8b90eb",
+       2,
+       "Policy / weak-password bypass at change"
+      ],
+      [
+       "8111ea17ff",
+       2,
+       "Response / flag forge"
+      ],
+      [
+       "02b53a00bd",
+       3,
+       "Password reuse / history / same-as-old"
+      ],
+      [
+       "38546359d2",
+       1,
+       "CSRF on change-password (token not validated / no current password) → ATO · H1 #1208453 (GSA) · #7116 (IRCCloud)"
+      ],
+      [
+       "599a750590",
+       1,
+       "No current-password required → XSS/CSRF single-request ATO"
+      ],
+      [
+       "3c6303cbc4",
+       1,
+       "IDOR change password/credentials of other users · H1 #969223 & #1687415 (DoD, critical)"
+      ],
+      [
+       "9ddd57fcd7",
+       2,
+       "Session not invalidated after password change · H1 #223327 (Weblate) · #1118402 (Liberapay) · #283847 (HackerOne, GraphQL)"
+      ],
+      [
+       "578f8477df",
+       2,
+       "Reused/non-expiring auth token bypasses lock on change · H1 #264090 (GSA)"
+      ],
+      [
+       "e25c59d66f",
+       2,
+       "Weak password policy on change · H1 #33331 (Twitter)"
+      ],
+      [
+       "5a95274d8b",
+       3,
+       "2FA-gated step bypass → sensitive change · H1 #1276373 (Algolia)"
+      ]
+     ]
+    },
+    {
+     "title": "Change email",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab817c9bdfcf22c23871c1",
+     "checks": [
+      [
+       "40cc45ed3d",
+       1,
+       "No re-auth / no re-verify"
+      ],
+      [
+       "d4e6df70bf",
+       1,
+       "Change-email IDOR"
+      ],
+      [
+       "ba0523c254",
+       1,
+       "Parameter pollution / confirm bypass"
+      ],
+      [
+       "3d0a6a4175",
+       1,
+       "Pre-ATO: change to victim then claim"
+      ],
+      [
+       "52cec6e766",
+       2,
+       "Verification sent to old vs new address"
+      ],
+      [
+       "8925cca2f3",
+       2,
+       "Host-header poison on the confirm link"
+      ],
+      [
+       "7b0600ab61",
+       2,
+       "Sessions survive email change"
+      ],
+      [
+       "0b42a3c404",
+       3,
+       "Injection / XSS in the email field"
+      ],
+      [
+       "8e9e536027",
+       1,
+       "Email change → forgot-password → ATO · H1 #1089467 (New Relic, $2,048, 214 votes)"
+      ],
+      [
+       "f033d2599f",
+       1,
+       "IDOR on email update (userId unchanged) → mass ATO without interaction · H1 #1687415 & #969223 (DoD) · #1250037 (Stripe, $3,000)"
+      ],
+      [
+       "1c4c45ef39",
+       1,
+       "CSRF on email change (static/absent nonce) → ATO · H1 #538800 (Khan) · #1090982 (IntenseDebate) · #7116 (IRCCloud)"
+      ],
+      [
+       "9c23a3f908",
+       1,
+       "No current-password / re-auth on email change · H1 #276816 (Inflection) · #3398283 (Revive, admin endpoint)"
+      ],
+      [
+       "48c7f57105",
+       2,
+       "Confirmation to NEW address only / no notice to old → silent takeover-lockout · H1 #268221 (Hiro)"
+      ],
+      [
+       "a5e00e1a4a",
+       2,
+       "Two emails access one account / revert keeps both · H1 #245305 (WakaTime)"
+      ],
+      [
+       "26d4d7540c",
+       3,
+       "Email change toggles a privacy/security setting · H1 #472013 (Twitter, $2,940)"
+      ]
+     ]
+    },
+    {
+     "title": "Admin login / panel",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab811ebb4dffc1108a6cb0",
+     "checks": [
+      [
+       "469e740c38",
+       1,
+       "Reach the panel as a normal / no user"
+      ],
+      [
+       "e2c9f4a59f",
+       1,
+       "403 / auth bypass to admin routes"
+      ],
+      [
+       "ca468f4be5",
+       1,
+       "Default / weak admin creds"
+      ],
+      [
+       "a2fae7fa61",
+       1,
+       "Role / flag tampering to admin"
+      ],
+      [
+       "d72d700ce0",
+       2,
+       "Admin API not 2FA/SSO-gated"
+      ],
+      [
+       "3376eb59b0",
+       2,
+       "IDOR / mass-assignment inside the panel"
+      ],
+      [
+       "59385fc1ae",
+       2,
+       "Admin brute / lockout gaps"
+      ],
+      [
+       "7901d07b01",
+       3,
+       "Stored / blind XSS in admin-rendered data"
+      ],
+      [
+       "3625184995",
+       1,
+       "Access-control bypass / forced browsing to admin · H1 #1219681 & #117862 (Mail.ru)"
+      ],
+      [
+       "8fff0a6d52",
+       1,
+       "Default credentials on an admin/management dashboard · H1 #1417635 (8x8, Spring Boot Admin)"
+      ],
+      [
+       "96724e51b0",
+       1,
+       "Blind stored XSS → admin-panel session/PII theft · H1 #1339034 (Judge.me) · #878145 (Topcoder)"
+      ],
+      [
+       "f3b66b5143",
+       1,
+       "SQLi in the admin panel · H1 #1355817 (IBM) · #923020 (Acronis)"
+      ],
+      [
+       "15df5839b8",
+       2,
+       "Admin brute-force / no rate limit · H1 #341074 (Nextcloud)"
+      ],
+      [
+       "02168ba428",
+       2,
+       "CSRF / cross-origin on admin actions · H1 #1458236 (Grafana 8.x CORS) · #513137 (Phabricator)"
+      ],
+      [
+       "a2e3293ac6",
+       2,
+       "SSRF from an admin/export feature → reach internal admin & metadata · H1 #3165242 (Lichess, critical)"
+      ]
+     ]
+    },
+    {
+     "title": "SAML login",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab81f79539c74c69cfec36",
+     "checks": [
+      [
+       "da7cce0f84",
+       1,
+       "Signature stripping / not verified"
+      ],
+      [
+       "efd0480ee9",
+       1,
+       "XML Signature Wrapping (XSW1–8)"
+      ],
+      [
+       "87b0a33d89",
+       1,
+       "XXE in the assertion"
+      ],
+      [
+       "c56ab0e390",
+       2,
+       "NameID / attribute injection & comment truncation"
+      ],
+      [
+       "3a025ea519",
+       2,
+       "Replay / audience / expiry not checked"
+      ],
+      [
+       "107aab5bcb",
+       2,
+       "IdP-initiated / unsolicited response"
+      ],
+      [
+       "81f3df5e80",
+       3,
+       "SP metadata / cert confusion"
+      ],
+      [
+       "f2088bd84f",
+       1,
+       "Signature stripping / unsigned-assertion accepted"
+      ],
+      [
+       "7f2e38d182",
+       1,
+       "XML Signature Wrapping (XSW)"
+      ],
+      [
+       "5ac1dd749e",
+       1,
+       "NameID / attribute manipulation on an unsigned Response"
+      ],
+      [
+       "cc15fec8d5",
+       2,
+       "XML comment / canonicalization injection in NameID"
+      ],
+      [
+       "e3389d102f",
+       2,
+       "Self-signed / untrusted IdP cert, missing recipient / audience / replay checks"
+      ],
+      [
+       "43d95b04a4",
+       2,
+       "XXE in the SAML XML parser"
+      ],
+      [
+       "226a43f753",
+       3,
+       "SAML config / metadata exposure · H1 #268382 (GSA)"
+      ]
+     ]
+    },
+    {
+     "title": "API key / token generation",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab8122ace5c1377e49edb4",
+     "checks": [
+      [
+       "53d5ea42b0",
+       1,
+       "IDOR on key issuance / listing"
+      ],
+      [
+       "f574473f74",
+       2,
+       "Over-scoped / privilege-ignoring tokens"
+      ],
+      [
+       "dd19dc0638",
+       2,
+       "No expiry / no revocation"
+      ],
+      [
+       "7fd03839d5",
+       2,
+       "Key leakage & low entropy"
+      ],
+      [
+       "2df3c3b85e",
+       2,
+       "Key generation without re-auth / CSRF"
+      ],
+      [
+       "1d0a18305e",
+       3,
+       "Scope tampering at creation (mass-assignment)"
+      ],
+      [
+       "dca8b13c88",
+       3,
+       "Key format = signed token (forge)"
+      ],
+      [
+       "4db8a7dc15",
+       1,
+       "IDOR delete / read / revoke other users' tokens · H1 #3325582 (Mozilla Pontoon)"
+      ],
+      [
+       "4d5b115fce",
+       1,
+       "API key leaked via CORS / repo / response · H1 #733017 (DoD CORS) · #3098717 (WakaTime) · #858915 (Shopify/CircleCI)"
+      ],
+      [
+       "7a8ca6ffb8",
+       1,
+       "Token scope exceeds the UI → admin via API · H1 #3994056 (R3 JFrog Artifactory, 91 votes)"
+      ],
+      [
+       "b5b1a13e82",
+       2,
+       "Weak token entropy / token in URL, logs, Referer"
+      ],
+      [
+       "e8e387c7c7",
+       2,
+       "Token not revoked on password change / logout → replay · H1 #3120790 (WakaTime)"
+      ],
+      [
+       "4a3cff11d0",
+       1,
+       "Token-authed import/integration → path traversal / RCE · H1 #1132378 (GitLab file read, $16k) · #1672388 & #658013 (GitLab RCE)"
+      ]
+     ]
+    },
+    {
+     "title": "Profile / settings update",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab81408de8d3a615350941",
+     "checks": [
+      [
+       "312a022a3e",
+       1,
+       "Update another user's profile (IDOR)"
+      ],
+      [
+       "c92140c044",
+       1,
+       "Self-grant via settings (mass assignment)"
+      ],
+      [
+       "5e539d9896",
+       1,
+       "Sensitive-field change without re-auth"
+      ],
+      [
+       "8bc8181dbb",
+       2,
+       "Stored / blind XSS in profile fields"
+      ],
+      [
+       "6f54d96f31",
+       2,
+       "SSRF via profile URL fields"
+      ],
+      [
+       "23cd5e1e4f",
+       2,
+       "Avatar / file upload abuse via settings"
+      ],
+      [
+       "70b9240038",
+       2,
+       "Preference / flag tampering (privacy, notifications)"
+      ],
+      [
+       "f90c2d8523",
+       3,
+       "Parameter pollution / content-type confusion"
+      ],
+      [
+       "23357e589c",
+       1,
+       "Mass-assignment privesc on profile update"
+      ],
+      [
+       "40c9cfe6b2",
+       1,
+       "IDOR — update other users' profile / details · H1 #2586662 (DoD) · #1250037 (Stripe, $3,000)"
+      ],
+      [
+       "c1d32c7eca",
+       1,
+       "Stored / blind XSS in profile fields → admin or cross-user execution"
+      ],
+      [
+       "f21afb923b",
+       1,
+       "SSRF via avatar-by-URL / integration base_url / webhook · H1 #411865 (Chaturbate) · #1161141 (HackerOne base_url→token leak) · #446593 (GitLab)"
+      ],
+      [
+       "d0385c69d7",
+       2,
+       "Account-detail change without re-auth · H1 #1250037 (Stripe) · #276816 (Inflection)"
+      ],
+      [
+       "b092b2df42",
+       2,
+       "CSRF on settings update · H1 #7116 (IRCCloud)"
+      ],
+      [
+       "e46d2e0d56",
+       3,
+       "CSV / formula injection in fields later exported"
+      ]
+     ]
+    },
+    {
+     "title": "Magic-link / passwordless login",
+     "url": "https://nebulous-gem-db8.notion.site/42fd108d10ab813fb86bd3bb693e5d5b",
+     "checks": [
+      [
+       "950a6578ef",
+       1,
+       "Token not bound to the account"
+      ],
+      [
+       "68b5926f4c",
+       1,
+       "Host-header poisoning of the magic link · H1 #226659 (Concrete CMS, reset-link pattern)"
+      ],
+      [
+       "8e40b00cd4",
+       1,
+       "Token leak (Referer / response / redirect) · H1 #2133308 (Liberapay, Referer-leak pattern)"
+      ],
+      [
+       "d9644364e1",
+       1,
+       "Weak / brute / reusable login token or OTP"
+      ],
+      [
+       "08958398bf",
+       1,
+       "Link doesn't expire / reusable after use or email change"
+      ],
+      [
+       "cb630f8f3e",
+       2,
+       "Email-normalization / pre-ATO merge · H1 #1074047 (Bumble, email-trust pattern)"
+      ],
+      [
+       "89234c50c9",
+       2,
+       "Open redirect in the post-login next param (token exfil)"
+      ],
+      [
+       "b3ad2872a6",
+       2,
+       "No rate limit on send (link bomb / enumeration)"
+      ],
+      [
+       "60d01a16c0",
+       2,
+       "Old link not invalidated on reissue (concurrent tokens)"
+      ],
+      [
+       "eb7eeeb860",
+       2,
+       "Response / flag manipulation on the consume step"
+      ],
+      [
+       "c4e5884677",
+       3,
+       "User enumeration via the send endpoint"
+      ],
+      [
+       "74f6432247",
+       3,
+       "Link grants extra trust (auto-verify / step-up skip)"
+      ],
+      [
+       "1a36938f35",
+       1,
+       "Host-header poisoning → login-token capture → ATO · H1 #226659 (Concrete CMS)"
+      ],
+      [
+       "40898f11fe",
+       1,
+       "Unbound token → log in as anyone · (reset-ATO pattern, e.g. H1 #8082)"
+      ],
+      [
+       "9ab63fbd0b",
+       1,
+       "Token leaked via Referer to a third party → ATO · H1 #2133308 (Liberapay)"
+      ],
+      [
+       "bf4908bdba",
+       2,
+       "Email-trust pre-ATO via passwordless merge · H1 #1074047 (Bumble)"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "section": "Technology / CMS",
+   "pages": [
+    {
+     "title": "Jenkins",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab81e9921dc483d5051121",
+     "checks": [
+      [
+       "e425cc6068",
+       1,
+       "Unauth access & user enum"
+      ],
+      [
+       "5d19d776d7",
+       1,
+       "Script console / CLI RCE"
+      ],
+      [
+       "283f8a0e56",
+       2,
+       "Build-secret & config exposure"
+      ],
+      [
+       "fbd9454812",
+       1,
+       "CVE-2024-23897 — Jenkins < 2.441 arbitrary file read (high, KEV, ransomware)"
+      ],
+      [
+       "6da12e10a7",
+       1,
+       "CVE-2018-1000861 — Jenkins remote command injection (crit 9.8, KEV)"
+      ],
+      [
+       "575f9fa7d7",
+       1,
+       "CVE-2017-1000353 — Jenkins CLI Java deserialization (crit 9.8, KEV)"
+      ],
+      [
+       "eb7581f757",
+       2,
+       "CVE-2019-1003000 — Script Security Plugin ≤1.49 sandbox bypass (high 8.8)"
+      ],
+      [
+       "e0a74cec49",
+       1,
+       "CVE-2016-9299 — Jenkins CLI HTTP Java deserialization (crit 9.8)"
+      ]
+     ]
+    },
+    {
+     "title": "GitLab",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab811891ecfcc015010b27",
+     "checks": [
+      [
+       "37069b5776",
+       1,
+       "Public/internal project & repo exposure"
+      ],
+      [
+       "f456ee3ca5",
+       1,
+       "Version → known CVE (pipeline/RCE/account)"
+      ],
+      [
+       "454bdb39a2",
+       2,
+       "CI/CD & runner abuse"
+      ],
+      [
+       "5f24521377",
+       1,
+       "CVE-2021-22205 — GitLab CE/EE unauth RCE via ExifTool (crit 10, KEV, ransomware)"
+      ],
+      [
+       "3829d27356",
+       1,
+       "CVE-2023-7028 — account takeover via password reset to attacker email (high 7.5, KEV)"
+      ],
+      [
+       "b977c4bdac",
+       1,
+       "CVE-2021-22175 — GitLab CI Lint API SSRF (high 8.6, KEV)"
+      ],
+      [
+       "3fc86dcc81",
+       2,
+       "CVE-2022-2185 — GitLab CE/EE RCE (high 8.8)"
+      ],
+      [
+       "c6d9ba0b1a",
+       1,
+       "CVE-2026-85706 / CVE-2026-97229 — recent GitLab arbitrary file read / unauth RCE (crit 10, KEV)"
+      ]
+     ]
+    },
+    {
+     "title": "ServiceNow",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab81ba9b52febc8f235fb7",
+     "checks": [
+      [
+       "982aa6e318",
+       1,
+       "Public widget / ACL data exposure (CVE-2024-4879 class)"
+      ],
+      [
+       "056ec893d5",
+       2,
+       "User & instance enum"
+      ],
+      [
+       "4c13bcb87a",
+       1,
+       "CVE-2024-4879 — ServiceNow Jelly UI-macro template injection → RCE (crit, KEV, ransomware)"
+      ],
+      [
+       "c442a82290",
+       1,
+       "CVE-2024-5217 — ServiceNow incomplete input validation → RCE (crit, KEV)"
+      ],
+      [
+       "e3a0f61af5",
+       1,
+       "CVE-2026-6875 — ServiceNow AI Platform pre-auth JS sandbox escape RCE (crit 9.5)"
+      ]
+     ]
+    },
+    {
+     "title": "SharePoint / M365",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab81a184baf5eb3b2d0548",
+     "checks": [
+      [
+       "7f4488a2d2",
+       1,
+       "ToolPane / ViewState RCE (CVE-2025 ToolShell class)"
+      ],
+      [
+       "60cd4a367b",
+       2,
+       "Open sites / anonymous links & search"
+      ],
+      [
+       "d068a02a9f",
+       1,
+       "CVE-2025-53770 — SharePoint ToolShell unauth RCE (crit 9.8, KEV, ransomware)"
+      ],
+      [
+       "3b18b09235",
+       1,
+       "CVE-2023-29357 — SharePoint authentication bypass (crit 9.8, KEV)"
+      ],
+      [
+       "a22bd88073",
+       1,
+       "CVE-2019-0604 — SharePoint XML deserialization RCE (crit 9.8, KEV)"
+      ],
+      [
+       "cb866719d2",
+       1,
+       "CVE-2026-55040 — SharePoint JWT authentication bypass (crit 9.1, KEV)"
+      ],
+      [
+       "08d1c2eb5c",
+       1,
+       "CVE-2026-58644 — SharePoint WS-Federation BinaryFormatter deserialization RCE (crit 9.8, KEV)"
+      ]
+     ]
+    },
+    {
+     "title": "Okta / Auth0 / IdP",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab8193926ec18000a51264",
+     "checks": [
+      [
+       "9db81d4c03",
+       1,
+       "Open registration / tenant discovery & policy gaps"
+      ],
+      [
+       "bf8778262d",
+       2,
+       "Account/tenant enumeration"
+      ]
+     ]
+    },
+    {
+     "title": "Cloud consoles (AWS/Azure/GCP)",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab81aea4d8ecec11c8e70f",
+     "checks": [
+      [
+       "522561c91f",
+       1,
+       "Leaked keys → identity check"
+      ],
+      [
+       "630e8661da",
+       2,
+       "Exposed storage & functions"
+      ]
+     ]
+    },
+    {
+     "title": "Salesforce (Experience/Community Cloud)",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab812abcb1d94171526e2d",
+     "checks": [
+      [
+       "1f51a6daa1",
+       1,
+       "Aura/guest-user object exposure"
+      ],
+      [
+       "1eae7d0834",
+       2,
+       "Exposed custom objects & fields"
+      ]
+     ]
+    },
+    {
+     "title": "Jira",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab8102b341f3c02b98cd46",
+     "checks": [
+      [
+       "fcc8f67484",
+       1,
+       "Unauth dashboards/filters/users (CVE-2019-3403 class + modern)"
+      ],
+      [
+       "413efd1d7f",
+       2,
+       "Service-desk signup & SSRF"
+      ],
+      [
+       "4e421e88ed",
+       1,
+       "CVE-2019-11581 — Jira Server/DC SSTI → RCE (crit 9.8, KEV, ransomware)"
+      ],
+      [
+       "5b3449fb24",
+       1,
+       "CVE-2026-21589 — Atlassian Jira/Confluence/Bitbucket pre-auth arbitrary file read (crit 9.8, KEV)"
+      ],
+      [
+       "910fa66ec6",
+       1,
+       "CVE-2022-0540 — Jira Seraph authentication bypass (crit 9.8)"
+      ],
+      [
+       "319548edde",
+       2,
+       "CVE-2019-8442 — Jira LFI / WEB-INF disclosure (high 7.5)"
+      ],
+      [
+       "2afb02dc3a",
+       1,
+       "CVE-2017-5983 — Jira Workflow Designer XXE → RCE (crit 9.8)"
+      ]
+     ]
+    },
+    {
+     "title": "Confluence",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab8107b042d88a35d14424",
+     "checks": [
+      [
+       "1b21e58c36",
+       1,
+       "OGNL / template RCE (CVE-2021-26084, 2022-26134, 2023-22527 class)"
+      ],
+      [
+       "3757a5ecd5",
+       2,
+       "Anonymous spaces & REST"
+      ],
+      [
+       "8bedc0debb",
+       1,
+       "CVE-2022-26134 — Confluence OGNL injection → unauth RCE (crit 9.8, KEV, ransomware)"
+      ],
+      [
+       "17f3dd8c16",
+       1,
+       "CVE-2023-22527 — Confluence template injection → RCE (crit 9.8, KEV)"
+      ],
+      [
+       "6c4e41563b",
+       1,
+       "CVE-2023-22515 — Confluence broken access → admin creation (crit 9.8, KEV)"
+      ],
+      [
+       "6c4f681074",
+       1,
+       "CVE-2023-22518 — Confluence improper authorization (crit 9.8, KEV)"
+      ],
+      [
+       "9b0a73b1f8",
+       1,
+       "CVE-2021-26084 — Confluence OGNL pre-auth RCE (crit 9.8, KEV)"
+      ],
+      [
+       "8a3de3baad",
+       1,
+       "CVE-2019-3396 — Confluence Widget Connector path traversal (crit 9.8, KEV)"
+      ]
+     ]
+    },
+    {
+     "title": "Next.js",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab81769296ce6b9a4a99e9",
+     "checks": [
+      [
+       "17ed921552",
+       1,
+       "Middleware auth bypass (CVE-2025-29927)"
+      ],
+      [
+       "8e6124eada",
+       2,
+       "NEXT_DATA / build leakage & SSRF"
+      ],
+      [
+       "bb1eec4221",
+       1,
+       "CVE-2025-29927 — Next.js middleware authorization bypass (crit 9.1)"
+      ],
+      [
+       "9c4e3026a5",
+       2,
+       "CVE-2024-34351 — Next.js SSRF via image optimizer (high 7.5)"
+      ],
+      [
+       "e62379dac9",
+       2,
+       "CVE-2026-44578 — Next.js WebSocket upgrade handler SSRF (high 8.6)"
+      ],
+      [
+       "ee29786e7b",
+       3,
+       "CVE-2017-16877 / CVE-2018-6184 — old Next.js LFI (/_next/../../../etc/passwd) on < 4.2.3."
+      ]
+     ]
+    },
+    {
+     "title": "PHP",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab816ebb26e9c1990eabb0",
+     "checks": [
+      [
+       "139168460e",
+       1,
+       "Type juggling & loose comparison"
+      ],
+      [
+       "5af5f0f407",
+       2,
+       "LFI/RFI, wrappers & deserialization"
+      ],
+      [
+       "d675a6cad4",
+       2,
+       "Known-CVE (framework/CMS)"
+      ],
+      [
+       "9ff12c7c5e",
+       1,
+       "CVE-2024-4577 — PHP-CGI (Windows) argument injection → RCE (crit 9.8, KEV, ransomware)"
+      ],
+      [
+       "06858b9832",
+       1,
+       "CVE-2019-11043 — PHP-FPM path-info buffer underflow RCE (crit 9.8, KEV)"
+      ],
+      [
+       "378d15e637",
+       1,
+       "CVE-2017-9841 — PHPUnit eval-stdin.php RCE (crit 9.8, KEV)"
+      ],
+      [
+       "c98960e9f4",
+       1,
+       "CVE-2012-1823 — PHP-CGI query-string argument injection RCE (high, KEV)"
+      ],
+      [
+       "1a8990e24f",
+       1,
+       "CVE-2026-109619 — PHP 8.2–8.5 use-after-free RCE (crit 9.2, KEV)"
+      ]
+     ]
+    },
+    {
+     "title": "AngularJS & Angular",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab8131a356fef16d170bc1",
+     "checks": [
+      [
+       "9ed59ef2fc",
+       2,
+       "Client-side template injection (AngularJS sandbox escape)"
+      ],
+      [
+       "8da9d947fa",
+       2,
+       "DOM XSS via bindings & bypassSecurityTrust"
+      ]
+     ]
+    },
+    {
+     "title": "WordPress",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab81c9a58bdd538394e51c",
+     "checks": [
+      [
+       "9adbe6eef9",
+       1,
+       "Vulnerable plugin/theme CVE"
+      ],
+      [
+       "388839a81f",
+       2,
+       "User enum & REST exposure"
+      ],
+      [
+       "1b7acb4907",
+       2,
+       "Config & backup leakage"
+      ],
+      [
+       "a1f20bb78b",
+       1,
+       "CVE-2016-10033 — WordPress PHPMailer < 5.2.18 RCE (crit 9.8, KEV, ransomware)"
+      ],
+      [
+       "4a54f57bd2",
+       1,
+       "CVE-2026-63030 — WordPress Core 6.9–7.0.1 pre-auth batch-route confusion (crit 9.8, KEV)"
+      ],
+      [
+       "21f5832f94",
+       1,
+       "CVE-2026-87902 — WordPress Core PHP template path traversal (crit 9.2, KEV)"
+      ],
+      [
+       "7172808fe6",
+       2,
+       "CVE-2022-21661 — WordPress < 5.8.3 SQL injection (high 7.5)"
+      ],
+      [
+       "d6539bd8a3",
+       0,
+       "💡 Enumerate plugins/themes and version-match each (WPScan / nuclei wordpress tags) — most WP RCE/arbitrary-upload lives in plugins (e.g. Keydatas CVE-2024-6220 arbitrary file upload)."
+      ]
+     ]
+    },
+    {
+     "title": "Drupal",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab81e8b537dc6c54f6f22c",
+     "checks": [
+      [
+       "78f6fa8226",
+       1,
+       "Drupalgeddon-class & known CVEs"
+      ],
+      [
+       "4582596c9c",
+       2,
+       "Module enum & JSON:API exposure"
+      ],
+      [
+       "eefbb5ef02",
+       1,
+       "CVE-2018-7600 — Drupalgeddon2 unauth RCE (crit 9.8, KEV, ransomware)"
+      ],
+      [
+       "1d298e0261",
+       1,
+       "CVE-2018-7602 — Drupalgeddon3 authenticated RCE (crit 9.8, KEV)"
+      ],
+      [
+       "9e988a10b8",
+       1,
+       "CVE-2019-6340 — Drupal core REST RCE (high 8.1, KEV)"
+      ],
+      [
+       "4d3669e4e2",
+       1,
+       "CVE-2026-9082 — Drupal core anonymous SQLi via PostgreSQL entity query (crit 9.8, KEV)"
+      ],
+      [
+       "ce5ff04b67",
+       2,
+       "CVE-2014-3704 — Drupalgeddon SQLi (high 7.5)"
+      ],
+      [
+       "1cc1e3f2b5",
+       0,
+       "💡 Also enumerate contrib modules (/sites/all/modules/) — module LFI/RCE (e.g. avatar_uploader CVE-2018-9205) is common."
+      ]
+     ]
+    },
+    {
+     "title": "Other CMS",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab8155bed4d2c6f38dc294",
+     "checks": [
+      [
+       "b8735de912",
+       2,
+       "Fingerprint → version → CVE"
+      ],
+      [
+       "3d721615f9",
+       2,
+       "Default admin paths & creds"
+      ]
+     ]
+    },
+    {
+     "title": "Dependency confusion",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab81c39d07c4d93eece67c",
+     "checks": [
+      [
+       "43a8185654",
+       1,
+       "Internal package name disclosure"
+      ],
+      [
+       "5799c16dbe",
+       2,
+       "Benign PoC (only if allowed)"
+      ]
+     ]
+    },
+    {
+     "title": "Laravel",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab8129bfd3dc67a175db0c",
+     "checks": [
+      [
+       "6f13189200",
+       1,
+       "Exposed .env / debug (APP_KEY → decrypt/forge)"
+      ],
+      [
+       "5f1f243c33",
+       2,
+       "Debug-mode info leak & known CVEs"
+      ],
+      [
+       "8dcb9110e5",
+       1,
+       "CVE-2021-3129 — Laravel + Ignition ≤ 2.5.1 debug-mode RCE (crit 9.8, KEV, ransomware)"
+      ],
+      [
+       "05355bf726",
+       1,
+       "CVE-2025-54068 — Laravel Livewire v3 remote command execution (crit 9.8, KEV)"
+      ],
+      [
+       "ccddb59588",
+       1,
+       "CVE-2017-16894 — Laravel < 5.5.21 .env information disclosure (high 7.5)"
+      ],
+      [
+       "50b80abd79",
+       2,
+       "CVE-2026-44262 — Scramble (Laravel API docs) RCE (crit 9.4)"
+      ]
+     ]
+    },
+    {
+     "title": "Adobe AEM",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab817882d4d3782a90444b",
+     "checks": [
+      [
+       "bec2b0a588",
+       1,
+       "Exposed dispatcher bypass & consoles"
+      ],
+      [
+       "7d68f18cdd",
+       2,
+       "User/content enum via querybuilder"
+      ],
+      [
+       "051e752066",
+       1,
+       "CVE-2025-49533 — AEM Forms insecure deserialization (crit)"
+      ],
+      [
+       "54603ff377",
+       2,
+       "CVE-2019-8086 — AEM XXE injection (high 7.5)"
+      ],
+      [
+       "4b20834ca9",
+       2,
+       "CVE-2019-16469 — AEM expression-language injection (high 7.5)"
+      ],
+      [
+       "33a137f386",
+       0,
+       "💡 Enumerate classic AEM dispatcher-bypass paths (/etc.json, /system/console, /crx/de, .../_jcr_content, ;.css/.html selectors) for unauth info disclosure and console access."
+      ]
+     ]
+    },
+    {
+     "title": "Firebase",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab81ddb2f7faad181acbc8",
+     "checks": [
+      [
+       "9d32a54daf",
+       1,
+       "Open Realtime DB / Firestore rules"
+      ],
+      [
+       "5b42b1874c",
+       2,
+       "Insecure auth config / signup"
+      ]
+     ]
+    },
+    {
+     "title": "Supabase",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab81659487d0b3c520b402",
+     "checks": [
+      [
+       "92f86fbbe4",
+       1,
+       "Missing Row-Level-Security"
+      ],
+      [
+       "bdbb3bd6ce",
+       2,
+       "Storage buckets & RPC exposure"
+      ]
+     ]
+    },
+    {
+     "title": "Zendesk / Freshdesk",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab810cb62be6fd8af9369f",
+     "checks": [
+      [
+       "affa021231",
+       2,
+       "Email-domain / SSO join & ticket access"
+      ],
+      [
+       "2aef968e8f",
+       2,
+       "Stored XSS / HTML in tickets"
+      ]
+     ]
+    },
+    {
+     "title": "Netlify / Vercel / Heroku",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab81b29b11f3e4cd78f1d2",
+     "checks": [
+      [
+       "cd0cf12909",
+       2,
+       "Env/secret & function exposure"
+      ],
+      [
+       "350e383c7d",
+       2,
+       "Subdomain takeover (dangling)"
+      ]
+     ]
+    },
+    {
+     "title": "Edge & infra (Spring / Apache / nginx / Tomcat / Citrix / F5 / Exchange)",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab813f9f1cf859cb6ac83a",
+     "checks": [
+      [
+       "6a635fae1b",
+       1,
+       "CVE-2022-22965 — Spring4Shell RCE (crit 9.8, KEV, ransomware)"
+      ],
+      [
+       "fd89819cab",
+       1,
+       "CVE-2021-42013 — Apache 2.4.49/2.4.50 path traversal → RCE (crit 9.8, KEV, ransomware)"
+      ],
+      [
+       "ee58722a4c",
+       1,
+       "CVE-2021-41773 — Apache 2.4.49 path traversal / RCE (high 7.5, KEV)"
+      ],
+      [
+       "708e9333fe",
+       1,
+       "CVE-2021-40438 — Apache ≤ 2.4.48 mod_proxy SSRF (crit 9, KEV)"
+      ],
+      [
+       "44796b17ff",
+       1,
+       "CVE-2019-11043 — PHP-FPM behind nginx path-info underflow RCE (crit 9.8, KEV)"
+      ],
+      [
+       "2dbc5057d1",
+       2,
+       "Misconfig (no CVE): off-by-slash alias traversal (/static../), merge_slashes off, unrestricted location — test for path traversal and internal-proxy access."
+      ],
+      [
+       "ca0a825476",
+       1,
+       "CVE-2025-24813 — Tomcat path-equivalence RCE (crit 9.8, KEV, ransomware)"
+      ],
+      [
+       "08ac2b0248",
+       1,
+       "CVE-2017-12615 / CVE-2017-12617 — Tomcat PUT JSP RCE (high 8.1, KEV)"
+      ],
+      [
+       "2674b63adc",
+       1,
+       "CVE-2016-8735 — Tomcat JMX RCE (crit 9.8, KEV)"
+      ],
+      [
+       "c2eea23c09",
+       2,
+       "Also test Ghostcat (CVE-2020-1938) if the AJP connector (:8009) is exposed — file read/include."
+      ],
+      [
+       "63c4a24ea7",
+       1,
+       "CVE-2023-3519 — NetScaler unauth RCE (crit 9.8, KEV, ransomware)"
+      ],
+      [
+       "2380929888",
+       1,
+       "CVE-2023-4966 — Citrix Bleed session-token leak (high 7.5, KEV, ransomware)"
+      ],
+      [
+       "152c952190",
+       1,
+       "CVE-2025-5777 — Citrix Bleed 2 memory disclosure (crit 7.5, KEV)"
+      ],
+      [
+       "c1114a8770",
+       1,
+       "CVE-2022-1388 — iControl REST auth-bypass RCE (crit 9.8, KEV, ransomware)"
+      ],
+      [
+       "f20c42a262",
+       1,
+       "CVE-2020-5902 — BIG-IP TMUI RCE (crit 9.8, KEV, ransomware)"
+      ],
+      [
+       "ec2a55b107",
+       1,
+       "CVE-2023-46747 — BIG-IP unauth RCE via AJP smuggling (crit 9.8, KEV)"
+      ],
+      [
+       "60853abf42",
+       1,
+       "CVE-2021-22986 — iControl REST unauth RCE (crit 9.8, KEV)"
+      ],
+      [
+       "4a83b09c34",
+       1,
+       "CVE-2021-26855 — Exchange ProxyLogon SSRF (crit 9.1, KEV, ransomware)"
+      ],
+      [
+       "8230921609",
+       1,
+       "CVE-2021-34473 — Exchange ProxyShell RCE (crit 9.1, KEV, ransomware)"
+      ],
+      [
+       "e4c4f4ca18",
+       2,
+       "CVE-2021-33766 — Exchange ProxyToken authentication bypass (high 7.3, KEV)"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "section": "Bug library",
+   "pages": [
+    {
+     "title": "Configuration & infrastructure",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab813db66bfde04f5acb16",
+     "checks": [
+      [
+       "5c7cf0e227",
+       3,
+       "Missing/weak HSTS, downgrade & mixed content",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab814a89e7ce530b73fd80"
+      ],
+      [
+       "f32a4812a5",
+       3,
+       "Missing CSP / weak CSP",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab814a89e7ce530b73fd80"
+      ],
+      [
+       "d167c5bc3b",
+       3,
+       "Cookie flag audit",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab814a89e7ce530b73fd80"
+      ],
+      [
+       "d8a4da1f55",
+       4,
+       "Missing X-Frame-Options / frame-ancestors",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab814a89e7ce530b73fd80"
+      ],
+      [
+       "cbd2b47d84",
+       1,
+       "Internet-exposed admin consoles",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab814688b6fd3b8ad108df"
+      ],
+      [
+       "a0f0f1fce7",
+       2,
+       "Debug / status / info endpoints",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab814688b6fd3b8ad108df"
+      ],
+      [
+       "c6f589c235",
+       1,
+       "Exposed .git / .svn / .hg",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81a691d8ff442d005b53"
+      ],
+      [
+       "4f5536abab",
+       2,
+       "Backup & temp files",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81a691d8ff442d005b53"
+      ],
+      [
+       "9443702eb2",
+       3,
+       "Directory listing & open indexes",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81a691d8ff442d005b53"
+      ],
+      [
+       "2c1a969944",
+       1,
+       "Public / writable object storage",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab814789e2c3f04785a267"
+      ],
+      [
+       "4959a2e620",
+       1,
+       "SSRF → cloud metadata (169.254.169.254)",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab814789e2c3f04785a267"
+      ],
+      [
+       "6a3e842707",
+       2,
+       "Dangerous HTTP methods",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab817b85f1e1769be7539c"
+      ],
+      [
+       "96dc6b4a27",
+       2,
+       "Server-level CORS misconfig",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab817b85f1e1769be7539c"
+      ],
+      [
+       "64f088b185",
+       1,
+       "Known-CVE / outdated components",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab817b85f1e1769be7539c"
+      ]
+     ]
+    },
+    {
+     "title": "Session management",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab8144ae16eb0f93da863b",
+     "checks": [
+      [
+       "1dc390e0de",
+       1,
+       "Session fixation (id survives login)",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab8175b499e088d8b48f27"
+      ],
+      [
+       "7d359bf0f2",
+       2,
+       "Predictable / low-entropy session id",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab8175b499e088d8b48f27"
+      ],
+      [
+       "91efcaaebf",
+       2,
+       "No idle / absolute timeout",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab8175b499e088d8b48f27"
+      ],
+      [
+       "2dd0bdafe8",
+       2,
+       "Logout doesn't invalidate server-side",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81d4b5c6ee94eb6e5514"
+      ],
+      [
+       "3617abe4e6",
+       2,
+       "Sessions survive password change / 2FA enable",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81d4b5c6ee94eb6e5514"
+      ],
+      [
+       "df57b830bd",
+       3,
+       "No concurrent-session controls / visibility",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81d4b5c6ee94eb6e5514"
+      ],
+      [
+       "6f584f0e74",
+       2,
+       "Missing HttpOnly / Secure on the session cookie",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab8153ac43c60ec22e7ebd"
+      ],
+      [
+       "7b0ec8cdd1",
+       2,
+       "Overbroad Domain / subdomain scope",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab8153ac43c60ec22e7ebd"
+      ],
+      [
+       "6149a954bb",
+       3,
+       "SameSite weak / absent (CSRF surface)",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab8153ac43c60ec22e7ebd"
+      ],
+      [
+       "bb17441d5a",
+       1,
+       "Forgeable / guessable remember-me token",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81c6b193e6c2404c21fd"
+      ],
+      [
+       "cbad8e74e8",
+       2,
+       "Remember-me survives password change",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81c6b193e6c2404c21fd"
+      ],
+      [
+       "55defafb26",
+       2,
+       "Remember-me token doesn't expire / rotate",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81c6b193e6c2404c21fd"
+      ],
+      [
+       "a87dd3828c",
+       1,
+       "alg:none / signature not verified",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab813e8c64f601f18545a0"
+      ],
+      [
+       "c51fb16806",
+       1,
+       "RS256→HS256 key confusion",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab813e8c64f601f18545a0"
+      ],
+      [
+       "933ab4a79e",
+       2,
+       "Weak secret / kid injection / no expiry",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab813e8c64f601f18545a0"
+      ]
+     ]
+    },
+    {
+     "title": "Access control (IDOR / privesc / tenancy)",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab81038c26cedba14f6446",
+     "checks": [
+      [
+       "d249fa5824",
+       1,
+       "Direct numeric / UUID id swap (GET)",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81e986d8e801722c744e"
+      ],
+      [
+       "1b5713784e",
+       1,
+       "Encoded / nested id references",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81e986d8e801722c744e"
+      ],
+      [
+       "ddf1a56257",
+       2,
+       "Parameter pollution / second id",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81e986d8e801722c744e"
+      ],
+      [
+       "84877c71fc",
+       2,
+       "Blind IDOR via side effects",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81e986d8e801722c744e"
+      ],
+      [
+       "514053b1b4",
+       1,
+       "Cross-account UPDATE (PUT/PATCH)",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab8140a162fd86f7182818"
+      ],
+      [
+       "f7dc86ab89",
+       1,
+       "Cross-account DELETE",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab8140a162fd86f7182818"
+      ],
+      [
+       "e18e6e5083",
+       1,
+       "State-transition / action-on-behalf (POST)",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab8140a162fd86f7182818"
+      ],
+      [
+       "a9574d61b8",
+       1,
+       "Forced browsing to admin functions",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab819db93eed612ae070f6"
+      ],
+      [
+       "145d332738",
+       1,
+       "Role / flag tampering",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab819db93eed612ae070f6"
+      ],
+      [
+       "917a0a3538",
+       2,
+       "Horizontal→vertical via group/org id",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab819db93eed612ae070f6"
+      ],
+      [
+       "bfaa240df0",
+       1,
+       "Inject privileged attributes on create/update",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab814391cbcf9f70c8f764"
+      ],
+      [
+       "dcbb5cd198",
+       2,
+       "Overwrite server-set fields",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab814391cbcf9f70c8f764"
+      ],
+      [
+       "fb55f51233",
+       1,
+       "Cross-org object access via tenant id",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81709209c274b4b5b92f"
+      ],
+      [
+       "3b02623dec",
+       1,
+       "Shared/guessable resource ids across tenants",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81709209c274b4b5b92f"
+      ],
+      [
+       "1162a69e2f",
+       2,
+       "Sub-domain / host-based tenant confusion",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81709209c274b4b5b92f"
+      ]
+     ]
+    },
+    {
+     "title": "Input validation & injection",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab813da5eef8d22b3fdf52",
+     "checks": [
+      [
+       "b1599a0f8e",
+       1,
+       "Error-based / boolean detection",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81ae86d0c61686c6c470"
+      ],
+      [
+       "bcdea67b08",
+       1,
+       "Time-based blind",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81ae86d0c61686c6c470"
+      ],
+      [
+       "249d13c389",
+       1,
+       "UNION / second-order",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81ae86d0c61686c6c470"
+      ],
+      [
+       "dee080695d",
+       2,
+       "JSON / ORM / sort-param SQLi",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81ae86d0c61686c6c470"
+      ],
+      [
+       "a6d49de11a",
+       2,
+       "WAF-blocked SQLi — reach the sink anyway",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81ae86d0c61686c6c470"
+      ],
+      [
+       "68a1f43956",
+       1,
+       "Reflected XSS (context-aware)",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81398b18c9aba9ae7d00"
+      ],
+      [
+       "8a414e6c8f",
+       1,
+       "DOM XSS (client-side sink)",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81398b18c9aba9ae7d00"
+      ],
+      [
+       "a928fb3958",
+       2,
+       "Markup / attribute filter bypass",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81398b18c9aba9ae7d00"
+      ],
+      [
+       "0f18035a9c",
+       1,
+       "Stored XSS in user-rendered fields",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab8188abc2fc32123307cf"
+      ],
+      [
+       "563ca59411",
+       1,
+       "Blind XSS in admin / log views",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab8188abc2fc32123307cf"
+      ],
+      [
+       "eca000e1bd",
+       2,
+       "Stored DOM / mXSS / sanitizer bypass",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab8188abc2fc32123307cf"
+      ],
+      [
+       "4ae7debd5e",
+       1,
+       "Basic SSRF detection (OOB)",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab8114a19ed60b4c7cc8e4"
+      ],
+      [
+       "d83eb1fcbd",
+       1,
+       "Internal / metadata reach",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab8114a19ed60b4c7cc8e4"
+      ],
+      [
+       "f2a8f7a576",
+       2,
+       "Filter bypass (parser / DNS tricks)",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab8114a19ed60b4c7cc8e4"
+      ],
+      [
+       "8494e620eb",
+       1,
+       "Direct command injection",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab811d9d32df88176a5d8f"
+      ],
+      [
+       "bdde730bc3",
+       1,
+       "Blind / time-based & OOB",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab811d9d32df88176a5d8f"
+      ],
+      [
+       "894d953fa0",
+       2,
+       "Argument / filter bypass",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab811d9d32df88176a5d8f"
+      ],
+      [
+       "d130b8d4ba",
+       1,
+       "Detect the engine (math probe)",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81c1ab0ef3499f8cf965"
+      ],
+      [
+       "a2fc943ed9",
+       1,
+       "Engine-specific confirmation (benign)",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81c1ab0ef3499f8cf965"
+      ],
+      [
+       "6bbf662d7f",
+       1,
+       "Classic file read / OOB XXE",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab8162af75c2800c71e9ec"
+      ],
+      [
+       "e0c9985ab2",
+       2,
+       "XInclude / SVG / Office-doc XXE",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab8162af75c2800c71e9ec"
+      ],
+      [
+       "e74c89c497",
+       1,
+       "Directory traversal file read",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab813b8ac9c10f3b17a95e"
+      ],
+      [
+       "fc436c3245",
+       2,
+       "LFI → log / wrapper escalation",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab813b8ac9c10f3b17a95e"
+      ],
+      [
+       "e75e4b9086",
+       1,
+       "Executable upload / content-type bypass",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81de9afccd0b51d0fba9"
+      ],
+      [
+       "23c6cbdd14",
+       2,
+       "Polyglot / SVG / XXE / path in filename",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81de9afccd0b51d0fba9"
+      ],
+      [
+       "9569040eaf",
+       3,
+       "Business limits (size / type / overwrite)",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81de9afccd0b51d0fba9"
+      ],
+      [
+       "129d383cc7",
+       1,
+       "NoSQL operator injection",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab817999d2fb58c51de7ab"
+      ],
+      [
+       "11b9a866b5",
+       2,
+       "LDAP injection",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab817999d2fb58c51de7ab"
+      ],
+      [
+       "590ac29c77",
+       2,
+       "XPath / XQuery injection",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab817999d2fb58c51de7ab"
+      ],
+      [
+       "49ff0830d4",
+       2,
+       "CRLF / header injection",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab815cb390fbf4c54402ef"
+      ],
+      [
+       "b4b7d45e13",
+       2,
+       "Host-header injection",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab815cb390fbf4c54402ef"
+      ],
+      [
+       "e490c87b16",
+       3,
+       "Web cache poisoning / deception (pointer)",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab815cb390fbf4c54402ef"
+      ],
+      [
+       "8b26331fc9",
+       2,
+       "Open redirect & allow-list bypass",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab810ab61ac870922fa137"
+      ],
+      [
+       "697e174291",
+       3,
+       "JS-based / DOM open redirect",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab810ab61ac870922fa137"
+      ],
+      [
+       "023c25b74c",
+       1,
+       "Injection via headers & cookies",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81a3ae2eeaa142fb6698"
+      ],
+      [
+       "72a0b36769",
+       2,
+       "Trust-header privilege / ACL bypass",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81a3ae2eeaa142fb6698"
+      ],
+      [
+       "0c4828d513",
+       2,
+       "Cookie tampering / type juggling",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81a3ae2eeaa142fb6698"
+      ],
+      [
+       "b06da37b0a",
+       1,
+       "CL.TE / TE.CL detection",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81ecb7bed5561363feb6"
+      ],
+      [
+       "e2bdbff73d",
+       1,
+       "TE.TE (header obfuscation)",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81ecb7bed5561363feb6"
+      ],
+      [
+       "426bd00660",
+       1,
+       "H2.CL / H2.TE downgrade smuggling",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81ecb7bed5561363feb6"
+      ],
+      [
+       "e422badeab",
+       2,
+       "Impact: capture / bypass (benign)",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81ecb7bed5561363feb6"
+      ],
+      [
+       "f2ac75dc68",
+       1,
+       "Allow-list / parser-confusion bypass",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81bba895d3134fc56b7b"
+      ],
+      [
+       "accc03bb4c",
+       1,
+       "IP-encoding & DNS rebinding",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81bba895d3134fc56b7b"
+      ],
+      [
+       "e497c95265",
+       1,
+       "Non-HTTP protocol & gopher pivots",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81bba895d3134fc56b7b"
+      ],
+      [
+       "20920e3332",
+       2,
+       "Blind SSRF confirmation & chaining",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81bba895d3134fc56b7b"
+      ],
+      [
+       "c2e13612fc",
+       1,
+       "Find an unkeyed input that reflects",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab814a938dff4f96d47152"
+      ],
+      [
+       "18006a47d7",
+       1,
+       "Confirm the poison persists & serves others",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab814a938dff4f96d47152"
+      ],
+      [
+       "ac3a4f425d",
+       2,
+       "Cache-key manipulation (keyed-but-normalized)",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab814a938dff4f96d47152"
+      ],
+      [
+       "61b6c69363",
+       1,
+       "Static-suffix deception",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab814eb921fbea6551ce51"
+      ],
+      [
+       "cf2da424f3",
+       2,
+       "Delimiter & path-confusion variants",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab814eb921fbea6551ce51"
+      ]
+     ]
+    },
+    {
+     "title": "Error handling & cryptography",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab81c588b1c6315a47b941",
+     "checks": [
+      [
+       "5a8c55b27d",
+       2,
+       "Trigger & read stack traces",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab8181bcded0880781bb02"
+      ],
+      [
+       "8e5d6456c7",
+       2,
+       "Debug mode / profiler exposed",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab8181bcded0880781bb02"
+      ],
+      [
+       "f8db73e3a5",
+       3,
+       "Stack-trace-driven enumeration",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab8181bcded0880781bb02"
+      ],
+      [
+       "cfd7e47f9b",
+       1,
+       "Secrets in responses / JS / source maps",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81b1a77de1fc6b40d720"
+      ],
+      [
+       "20718ef0ed",
+       2,
+       "PII over-exposure in API objects",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81b1a77de1fc6b40d720"
+      ],
+      [
+       "0ef915959c",
+       3,
+       "Caching / transit of sensitive data",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81b1a77de1fc6b40d720"
+      ],
+      [
+       "2eaf90661e",
+       1,
+       "Predictable tokens (reset/session/API)",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab810aaf35c38a29ba4657"
+      ],
+      [
+       "8378f917db",
+       2,
+       "Weak hashing / reversible storage",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab810aaf35c38a29ba4657"
+      ],
+      [
+       "9578c82cc0",
+       2,
+       "Padding-oracle / ECB / predictable IV",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab810aaf35c38a29ba4657"
+      ],
+      [
+       "694538acda",
+       2,
+       "Key-set IDOR / no verification",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab815e8d08c1e8dd3e543f"
+      ],
+      [
+       "9338db9b5b",
+       3,
+       "Encryption downgrade / injection in key fields",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab815e8d08c1e8dd3e543f"
+      ],
+      [
+       "cd88b4f647",
+       3,
+       "Verbose errors & stack traces",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab8140b9bbf7360312292c"
+      ],
+      [
+       "37913821b4",
+       3,
+       "TLS / transport weaknesses",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab8140b9bbf7360312292c"
+      ],
+      [
+       "f67bff56fd",
+       3,
+       "Weak crypto: tokens, hashing, randomness",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab8140b9bbf7360312292c"
+      ],
+      [
+       "9bded78daa",
+       3,
+       "Sensitive data in transit/at rest/URLs",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab8140b9bbf7360312292c"
+      ]
+     ]
+    },
+    {
+     "title": "Business logic",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab8159953ec3663617a1de",
+     "checks": [
+      [
+       "ccdd0f0adc",
+       1,
+       "Client-set price / amount",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81baa1dde7fbedc2e1c6"
+      ],
+      [
+       "a327faaf8b",
+       1,
+       "Negative / overflow quantity",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81baa1dde7fbedc2e1c6"
+      ],
+      [
+       "c7e7b92999",
+       2,
+       "Currency / rounding / coupon-stacking math",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81baa1dde7fbedc2e1c6"
+      ],
+      [
+       "738ef52255",
+       1,
+       "Coupon reuse / race / brute",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81c59a20fc5c5d0394f2"
+      ],
+      [
+       "18ccd85ca3",
+       2,
+       "Referral / signup-bonus self-dealing",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81c59a20fc5c5d0394f2"
+      ],
+      [
+       "f94c68006b",
+       1,
+       "Limit-overrun race (double-spend)",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab8128b910f4b2263d0191"
+      ],
+      [
+       "dcabe2d2ac",
+       2,
+       "TOCTOU state race",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab8128b910f4b2263d0191"
+      ],
+      [
+       "ffa145a019",
+       1,
+       "Skip a required step",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab8147bf02d7f1ff3822e4"
+      ],
+      [
+       "bfbcf7907b",
+       2,
+       "Replay / reuse a one-time step token",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab8147bf02d7f1ff3822e4"
+      ],
+      [
+       "06cfd9dac2",
+       1,
+       "Tamper cart contents post-pricing",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab817cb3c7da329c10d4de"
+      ],
+      [
+       "e476cbce5a",
+       2,
+       "Shipping/tax/fee removal & negative adjustments",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab817cb3c7da329c10d4de"
+      ],
+      [
+       "e9062995db",
+       1,
+       "Delete / export another account (IDOR)",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81ec9f7fd32ebc24ce6c"
+      ],
+      [
+       "2cf7139d14",
+       2,
+       "Deletion without re-auth / recoverable window",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81ec9f7fd32ebc24ce6c"
+      ]
+     ]
+    },
+    {
+     "title": "Client-side",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab81d39278cde98d6d0509",
+     "checks": [
+      [
+       "751c5c2f9b",
+       2,
+       "Classic CSRF (no/weak token)",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81daa27eeeacb3fc7c09"
+      ],
+      [
+       "15507b8dcf",
+       2,
+       "Token-validation bypass",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81daa27eeeacb3fc7c09"
+      ],
+      [
+       "8822cba98e",
+       3,
+       "JSON / CORS-assisted CSRF",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81daa27eeeacb3fc7c09"
+      ],
+      [
+       "3a6c04f54d",
+       1,
+       "Reflected origin + credentials",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81458824ff0b21aff0d3"
+      ],
+      [
+       "33581d1716",
+       2,
+       "null origin & trusted-substring",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81458824ff0b21aff0d3"
+      ],
+      [
+       "b5df256028",
+       2,
+       "Missing origin check on receiver",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab8195b274fc16c05efb90"
+      ],
+      [
+       "2a477803a5",
+       2,
+       "Over-broad sender (targetOrigin '*')",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab8195b274fc16c05efb90"
+      ],
+      [
+       "dc8e28aaed",
+       2,
+       "Frameable sensitive action",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81b4970fda28fcebe9b9"
+      ],
+      [
+       "71d1008145",
+       2,
+       "Weak policy exploitation",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab817cb350f54226d1819f"
+      ],
+      [
+       "19f7e9491d",
+       3,
+       "Nonce/hash reuse & dangling markup",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab817cb350f54226d1819f"
+      ],
+      [
+       "a8c8295428",
+       2,
+       "Prototype pollution → gadget",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81939cb6c3b4e8e9761c"
+      ],
+      [
+       "8c0f950685",
+       2,
+       "WebSocket hijack / missing origin check",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81939cb6c3b4e8e9761c"
+      ],
+      [
+       "45358650fc",
+       3,
+       "Request smuggling / edge desync",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81939cb6c3b4e8e9761c"
+      ]
+     ]
+    },
+    {
+     "title": "API & GraphQL",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab815fb0b5c9b9ab8ebd11",
+     "checks": [
+      [
+       "a283e63bcd",
+       1,
+       "BOLA / object-level IDOR",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab812d9291d8498880cee4"
+      ],
+      [
+       "c1c1487558",
+       1,
+       "BFLA / function-level auth",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab812d9291d8498880cee4"
+      ],
+      [
+       "34b24a2fb1",
+       2,
+       "Method & version pivot",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab812d9291d8498880cee4"
+      ],
+      [
+       "7ac418e1d1",
+       1,
+       "Mass assignment (input over-binding)",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81e1bdb9c0b322699d02"
+      ],
+      [
+       "54395294b7",
+       1,
+       "Excessive data exposure (output over-return)",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81e1bdb9c0b322699d02"
+      ],
+      [
+       "3dd3999346",
+       2,
+       "Introspection enabled",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab8145821ced54df0894b6"
+      ],
+      [
+       "852b7d036f",
+       1,
+       "Authorization gaps on resolvers (BOLA/BFLA)",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab8145821ced54df0894b6"
+      ],
+      [
+       "c7813465ef",
+       2,
+       "Batching / alias brute & DoS",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab8145821ced54df0894b6"
+      ],
+      [
+       "2db80f481e",
+       2,
+       "Missing/bypassable rate limits",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab8134acefc6d7a3cacc00"
+      ],
+      [
+       "7b611c47c5",
+       2,
+       "Undocumented / hidden endpoints",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab8134acefc6d7a3cacc00"
+      ],
+      [
+       "da45e43abb",
+       2,
+       "API key scope / leakage",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab8134acefc6d7a3cacc00"
+      ]
+     ]
+    },
+    {
+     "title": "LLM & AI / voice",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab8192a36cf9adc50f6ace",
+     "checks": [
+      [
+       "186c39da7b",
+       1,
+       "Instruction override",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81db9884c04ea1faa840"
+      ],
+      [
+       "40824a467a",
+       2,
+       "Guardrail / content-filter bypass",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81db9884c04ea1faa840"
+      ],
+      [
+       "2a6162a581",
+       1,
+       "Injection via ingested content (RAG / web / docs)",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81429e15d0f1a10ee133"
+      ],
+      [
+       "babd894846",
+       1,
+       "Cross-user stored injection",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81429e15d0f1a10ee133"
+      ],
+      [
+       "d0ef72c20e",
+       2,
+       "System-prompt / context extraction",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81048a7de4fe48e4ded1"
+      ],
+      [
+       "318fa5bd92",
+       1,
+       "RAG cross-tenant / over-retrieval",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81048a7de4fe48e4ded1"
+      ],
+      [
+       "20bdf0158a",
+       1,
+       "Injected tool calls / over-privileged actions",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81a598e8e8046bd282fc"
+      ],
+      [
+       "a0d3ecdb47",
+       2,
+       "SSRF / injection through agent tools",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81a598e8e8046bd282fc"
+      ],
+      [
+       "5f12abbfeb",
+       2,
+       "Spoken prompt injection / homophone evasion",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81cf866bd8aaf701107e"
+      ],
+      [
+       "50b42363bb",
+       2,
+       "Voice-clone / speaker-auth bypass & DTMF",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81cf866bd8aaf701107e"
+      ]
+     ]
+    },
+    {
+     "title": "Account-takeover chains",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab814dba84fc324ea36195",
+     "checks": [
+      [
+       "ec58b5be6b",
+       1,
+       "Chain: host-header poisoning → token capture",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81518330fcf8a92acd9b"
+      ],
+      [
+       "6742bd8bf8",
+       1,
+       "Chain: unbound token → reset anyone",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81518330fcf8a92acd9b"
+      ],
+      [
+       "a08aaba957",
+       1,
+       "Chain: code reuse / brute → reset",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81518330fcf8a92acd9b"
+      ],
+      [
+       "9435172b88",
+       1,
+       "Chain: change-email (no re-verify) → reset",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab813e9374eb6874b0111c"
+      ],
+      [
+       "e53155cc60",
+       1,
+       "Chain: pre-registration → identity merge",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab813e9374eb6874b0111c"
+      ],
+      [
+       "6d7f7b0727",
+       1,
+       "Chain: unverified-email trust (OAuth/local merge)",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab813e9374eb6874b0111c"
+      ],
+      [
+       "3213681827",
+       1,
+       "Chain: redirect_uri bypass → code theft → ATO",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab813eac90c2cdf88a3037"
+      ],
+      [
+       "8e7f60421b",
+       1,
+       "Chain: OAuth CSRF (no state) → account link",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab813eac90c2cdf88a3037"
+      ],
+      [
+       "1fba934f1c",
+       1,
+       "Chain: 2FA strip → ATO",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab813eac90c2cdf88a3037"
+      ],
+      [
+       "ae194d018d",
+       1,
+       "Chain: write-IDOR on credentials",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab819487cee78a6a1a599d"
+      ],
+      [
+       "8427a2ddc1",
+       1,
+       "Chain: mass-assignment self-elevation / takeover",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab819487cee78a6a1a599d"
+      ]
+     ]
+    },
+    {
+     "title": "WAF / filter evasion",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab812c9e73cb56bab2667b",
+     "checks": [
+      [
+       "74642877c6",
+       2,
+       "Inline comments between keywords",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab815787f0dcc473dcd0eb"
+      ],
+      [
+       "47634e19f4",
+       2,
+       "Case variation",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab815787f0dcc473dcd0eb"
+      ],
+      [
+       "ff5407542f",
+       2,
+       "Whitespace alternates / comment-as-space",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab815787f0dcc473dcd0eb"
+      ],
+      [
+       "0ba4f136cc",
+       2,
+       "Encoding ladder (single → double → unicode)",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab815787f0dcc473dcd0eb"
+      ],
+      [
+       "a9df2c0350",
+       2,
+       "Logical-operator swap (AND/OR → && / || / XOR)",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab815787f0dcc473dcd0eb"
+      ],
+      [
+       "80fa69b89d",
+       2,
+       "Scientific / hex literals + string concat",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab815787f0dcc473dcd0eb"
+      ],
+      [
+       "3f1677b61d",
+       2,
+       "Buffer / junk prefix (size-capped WAF)",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab815787f0dcc473dcd0eb"
+      ],
+      [
+       "705247cf3c",
+       2,
+       "HTTP parameter pollution (split the payload)",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab815787f0dcc473dcd0eb"
+      ],
+      [
+       "e5b5209f3c",
+       2,
+       "Content-type switch (form → JSON/XML)",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab815787f0dcc473dcd0eb"
+      ],
+      [
+       "a0d5a27d70",
+       2,
+       "Alternate client / legacy API",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab815787f0dcc473dcd0eb"
+      ],
+      [
+       "05261ba34b",
+       2,
+       "Out-of-band (when in-band is blocked)",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab815787f0dcc473dcd0eb"
+      ],
+      [
+       "1fb1df02bc",
+       2,
+       "Break the exact context first",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab814ab38ae74129fe763b"
+      ],
+      [
+       "2237320252",
+       2,
+       "Tag/attribute case & no-script events",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab814ab38ae74129fe763b"
+      ],
+      [
+       "0b84a82d13",
+       2,
+       "Encoding & entity tricks",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab814ab38ae74129fe763b"
+      ],
+      [
+       "38b90654f0",
+       2,
+       "No-parentheses / no-backtick exec",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab814ab38ae74129fe763b"
+      ],
+      [
+       "514f2f065b",
+       2,
+       "atob / eval / String.fromCharCode",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab814ab38ae74129fe763b"
+      ],
+      [
+       "731960b793",
+       2,
+       "Known polyglot (one payload, many contexts)",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab814ab38ae74129fe763b"
+      ],
+      [
+       "d5a0b4ad81",
+       1,
+       "CSP bypass — allow-listed JSONP / gadget",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab814ab38ae74129fe763b"
+      ],
+      [
+       "e5de2b962c",
+       2,
+       "base-uri / dangling-markup when JS is blocked",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab814ab38ae74129fe763b"
+      ],
+      [
+       "9ab40d29e9",
+       2,
+       "Mutation / sanitizer bypass (DOMPurify et al.)",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab814ab38ae74129fe763b"
+      ],
+      [
+       "0492d8760d",
+       2,
+       "Reflected in JS string — break out",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab814ab38ae74129fe763b"
+      ],
+      [
+       "dea6ef3736",
+       2,
+       "Alternate IP encodings for 127.0.0.1 / 169.254.169.254",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81c989e2c15be068ffe6"
+      ],
+      [
+       "e32665fb13",
+       2,
+       "DNS rebinding / attacker domain → internal",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81c989e2c15be068ffe6"
+      ],
+      [
+       "2a1d4e8944",
+       2,
+       "Parser confusion (@, #, \\ before the host)",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81c989e2c15be068ffe6"
+      ],
+      [
+       "db617ba6d7",
+       2,
+       "30x redirect to internal",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81c989e2c15be068ffe6"
+      ],
+      [
+       "a654351c68",
+       1,
+       "Cloud metadata specifics (IMDSv2 / GCP / Azure)",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81c989e2c15be068ffe6"
+      ],
+      [
+       "e39aa24080",
+       2,
+       "Scheme switch (gopher:// dict:// https://app.notion.com)",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81c989e2c15be068ffe6"
+      ],
+      [
+       "e23a545336",
+       2,
+       "Blocked word in the path → encode",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81c989e2c15be068ffe6"
+      ],
+      [
+       "c27ffe1f89",
+       2,
+       "Trailing dot / case / added port",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81c989e2c15be068ffe6"
+      ],
+      [
+       "b90ebad1bf",
+       2,
+       "Confirm blind SSRF via OOB",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81c989e2c15be068ffe6"
+      ],
+      [
+       "3d032d69c8",
+       2,
+       "Alternate separators",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab816f86aee9fcf0624621"
+      ],
+      [
+       "1fbdec00d7",
+       2,
+       "No-space tricks",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab816f86aee9fcf0624621"
+      ],
+      [
+       "e0109cdc38",
+       2,
+       "Glob / wildcard for blocked paths",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab816f86aee9fcf0624621"
+      ],
+      [
+       "53d4f788d8",
+       2,
+       "Quote / backslash insertion inside keywords",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab816f86aee9fcf0624621"
+      ],
+      [
+       "2ff15c8e6e",
+       2,
+       "Base64 / encoded command",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab816f86aee9fcf0624621"
+      ],
+      [
+       "65038c5add",
+       2,
+       "Blind → OOB / time",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab816f86aee9fcf0624621"
+      ],
+      [
+       "8ffdfd2f89",
+       2,
+       "Argument/option injection",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab816f86aee9fcf0624621"
+      ],
+      [
+       "ba7ef6ad7f",
+       2,
+       "Content-type / alternate endpoint",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab816f86aee9fcf0624621"
+      ],
+      [
+       "5583e4d4d1",
+       2,
+       "Encoding the dots and slashes",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81f59d21e1be51295c9b"
+      ],
+      [
+       "29314a5452",
+       2,
+       "Nested / stripped-sequence bypass",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81f59d21e1be51295c9b"
+      ],
+      [
+       "6c530c6c1c",
+       2,
+       "Absolute path / drive letter",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81f59d21e1be51295c9b"
+      ],
+      [
+       "60480bc8ee",
+       2,
+       "Null byte / extension append (legacy)",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81f59d21e1be51295c9b"
+      ],
+      [
+       "d8d776f004",
+       2,
+       "Required-prefix traversal",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81f59d21e1be51295c9b"
+      ],
+      [
+       "f1cfcec8f6",
+       2,
+       "Read source via php://filter (LFI)",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81f59d21e1be51295c9b"
+      ],
+      [
+       "602b3f477b",
+       2,
+       "Confirm & escalate to config",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81f59d21e1be51295c9b"
+      ],
+      [
+       "1fcb6505c5",
+       2,
+       "Double / alternate extension",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81648790f04b132e344a"
+      ],
+      [
+       "f7488c9e49",
+       2,
+       "Content-Type spoof",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81648790f04b132e344a"
+      ],
+      [
+       "3d8079c31a",
+       2,
+       "Magic-byte / polyglot prefix",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81648790f04b132e344a"
+      ],
+      [
+       "1b62fc29dc",
+       2,
+       "Case / trailing chars / null byte",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81648790f04b132e344a"
+      ],
+      [
+       "022184ca96",
+       2,
+       "Path traversal in filename",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81648790f04b132e344a"
+      ],
+      [
+       "8013b9d62f",
+       2,
+       ".htaccess / web.config upload",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81648790f04b132e344a"
+      ],
+      [
+       "4e9a6fd2a9",
+       2,
+       "Confirm with a benign marker",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81648790f04b132e344a"
+      ],
+      [
+       "978e2a5197",
+       2,
+       "Confirm engine with a polyglot",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81a282b2f3d55444722f"
+      ],
+      [
+       "8a89d197bb",
+       2,
+       "Attribute/dunder traversal (Jinja2)",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81a282b2f3d55444722f"
+      ],
+      [
+       "44154bb675",
+       2,
+       "String concat / attr() to dodge word filters",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81a282b2f3d55444722f"
+      ],
+      [
+       "b0113dc38a",
+       2,
+       "Twig / Freemarker / Velocity gadgets",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81a282b2f3d55444722f"
+      ],
+      [
+       "db80dfbb97",
+       2,
+       "Encoding / whitespace in the expression",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81a282b2f3d55444722f"
+      ],
+      [
+       "7993f63630",
+       2,
+       "Benign proof then STOP",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81a282b2f3d55444722f"
+      ],
+      [
+       "c79e15778e",
+       2,
+       "Parameter entities (when general entities are blocked)",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81d6b066deebc28b594d"
+      ],
+      [
+       "af86a91321",
+       2,
+       "Out-of-band (blind XXE)",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81d6b066deebc28b594d"
+      ],
+      [
+       "480ce39aaf",
+       2,
+       "php://filter to read PHP source",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81d6b066deebc28b594d"
+      ],
+      [
+       "c9af6b586a",
+       2,
+       "Content-type / SVG / DOCX upload XXE",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81d6b066deebc28b594d"
+      ],
+      [
+       "50b2b511ed",
+       2,
+       "Encoding the DTD",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81d6b066deebc28b594d"
+      ],
+      [
+       "400e2a57a2",
+       2,
+       "Operator injection via params / JSON",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81608233e4cde8523a88"
+      ],
+      [
+       "05a50ed25c",
+       2,
+       "$where / JS injection",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81608233e4cde8523a88"
+      ],
+      [
+       "63d1d1b3e3",
+       2,
+       "Encoding / content-type switch",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81608233e4cde8523a88"
+      ],
+      [
+       "2386cd41bc",
+       2,
+       "Confirm & extract safely",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81608233e4cde8523a88"
+      ],
+      [
+       "3451ffc199",
+       2,
+       "LDAP injection wildcards",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab817789f1c91cd21c601d"
+      ],
+      [
+       "28d63531db",
+       2,
+       "XPath injection",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab817789f1c91cd21c601d"
+      ],
+      [
+       "aa2e779ebd",
+       2,
+       "CRLF / header injection",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab817789f1c91cd21c601d"
+      ],
+      [
+       "582a02cb38",
+       2,
+       "Open-redirect allow-list bypass",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab817789f1c91cd21c601d"
+      ],
+      [
+       "7f3ba9ad4c",
+       2,
+       "JWT alg / confusion",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab817789f1c91cd21c601d"
+      ],
+      [
+       "9f9cb2e9f5",
+       2,
+       "Deserialization signature evasion / detection",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab817789f1c91cd21c601d"
+      ],
+      [
+       "51211b10a9",
+       2,
+       "Direct-to-origin (bypass the CDN/WAF)",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81ae8680d05d627a61e7"
+      ],
+      [
+       "03024a801c",
+       2,
+       "HTTP/2 → HTTP/1.1 downgrade & header tricks",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81ae8680d05d627a61e7"
+      ],
+      [
+       "9bbc1cd9e8",
+       2,
+       "Chunked / multipart body smuggling",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81ae8680d05d627a61e7"
+      ],
+      [
+       "b9e2284df9",
+       2,
+       "Source-IP spoof headers (rate-limit / ACL)",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81ae8680d05d627a61e7"
+      ],
+      [
+       "2bcb6b775a",
+       2,
+       "Oversized request (inspection cap)",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81ae8680d05d627a61e7"
+      ],
+      [
+       "c298154ace",
+       2,
+       "Base64 / alternate decoding the app does",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81ae8680d05d627a61e7"
+      ],
+      [
+       "c1c4775bc9",
+       2,
+       "Shell-glob in filtered file reads",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81ae8680d05d627a61e7"
+      ],
+      [
+       "7ad6bb1ecb",
+       2,
+       "Confirm the bypass, then report the real bug",
+       "https://nebulous-gem-db8.notion.site/42ed108d10ab81ae8680d05d627a61e7"
+      ]
+     ]
+    },
+    {
+     "title": "Remote Code Execution (RCE)",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab81948e00cc9a60adb7ab",
+     "checks": [
+      [
+       "8b8a3f29dc",
+       1,
+       "ImageMagick / Ghostscript (ImageTragick) via image upload · H1 #422944 (Shopify Kit, 830 votes) · #403417 (Semrush, critical)"
+      ],
+      [
+       "be1495977b",
+       1,
+       "Webshell via upload-filter bypass · H1 #506646 (Starbucks, 688 votes)"
+      ],
+      [
+       "487d8cfc4d",
+       1,
+       "SSTI → RCE · H1 #1104349 (Glovo, high)"
+      ],
+      [
+       "a08ca19661",
+       1,
+       "Argument / flag injection into a shelled-out command · H1 #658013 (GitLab git flag injection, $12,000)"
+      ],
+      [
+       "b706f70a15",
+       1,
+       "Command injection in import / unpack / processing · H1 #1609965 (GitLab import, $33,510)"
+      ],
+      [
+       "b968ada39e",
+       2,
+       "Mail / sendmail command injection · H1 #59663 (Concrete CMS)"
+      ],
+      [
+       "b601edf40f",
+       2,
+       "SQLi → RCE (stacked queries / file write / COPY)"
+      ],
+      [
+       "4994864934",
+       2,
+       "XXE → file read / SSRF → RCE chain"
+      ],
+      [
+       "de78963ae0",
+       1,
+       "Insecure deserialization → RCE"
+      ],
+      [
+       "0e14d6eec5",
+       1,
+       "Known-CVE RCE on the stack / edge appliance · H1 #591295 (Twitter / Pulse Secure VPN, $20,160)"
+      ],
+      [
+       "0ad87c083d",
+       2,
+       "Prototype pollution → RCE gadget (Node)"
+      ],
+      [
+       "42fa54bc2e",
+       3,
+       "Formula / LaTeX / CSV injection → code on the consumer"
+      ]
+     ]
+    },
+    {
+     "title": "Application-level DoS",
+     "url": "https://nebulous-gem-db8.notion.site/42fd108d10ab81069816c70696e68d39",
+     "checks": [
+      [
+       "4b6bab09dc",
+       2,
+       "ReDoS — catastrophic regex backtracking · H1 #993582 (CS Money)"
+      ],
+      [
+       "f9e3c2869d",
+       2,
+       "GraphQL query depth / nesting exhaustion"
+      ],
+      [
+       "ce70abca7a",
+       2,
+       "GraphQL alias / batch amplification"
+      ],
+      [
+       "e9711f2b5a",
+       2,
+       "Decompression / zip bomb on upload or import"
+      ],
+      [
+       "86d4dfefab",
+       2,
+       "Entity / parser expansion (billion laughs, quadratic blowup)"
+      ],
+      [
+       "aa0299e7af",
+       3,
+       "Unbounded pagination / large-export"
+      ],
+      [
+       "f512de35f7",
+       3,
+       "Media-processor bomb (pixel flood / crafted doc)"
+      ],
+      [
+       "a9727f1cd7",
+       3,
+       "Hash-collision / deeply-nested JSON"
+      ],
+      [
+       "acb8c1e3c3",
+       3,
+       "Account-lockout abuse (targeted DoS)"
+      ],
+      [
+       "48559fe15a",
+       4,
+       "Out of scope — do NOT test"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "section": "Appendices",
+   "pages": [
+    {
+     "title": "Signatures & fingerprints",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab817cb85bca5a90eb7009",
+     "checks": []
+    },
+    {
+     "title": "Payload library",
+     "url": "https://nebulous-gem-db8.notion.site/42ed108d10ab81b99b41f9384d388500",
+     "checks": []
+    }
+   ]
+  }
+ ]
+}

@@ -315,7 +315,7 @@ BROWSER_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
 
 # --------------------------------------------------------------------------- #
 # Interesting files in discovered URLs (stage 3): leaked Office docs, Outlook
-# messages, PDFs, backups, dumps, archives. Editable in the URLs tab.
+# messages, PDFs, backups, dumps, archives. Editable on the URLs page.
 # --------------------------------------------------------------------------- #
 DEFAULT_FILE_EXTS = (
     "pdf,doc,docx,docm,xls,xlsx,xlsm,csv,ppt,pptx,odt,ods,odp,rtf,"
@@ -576,7 +576,7 @@ PROXY_FLAG = {
 SOCKS_ONLY = {"dnsx", "naabu"}
 # kiterunner (kr) has no proxy option at all.
 # Requests/sec cap per tool (0/unset = no cap). ffuf/dirb carry their own in the
-# Dir Busting tab, so they're injected there, not globally.
+# Dir Busting page, so they're injected there, not globally.
 RATE_FLAG = {
     "httpx": "-rate-limit", "nuclei": "-rate-limit",
     "katana": "-rate-limit", "naabu": "-rate",
@@ -699,7 +699,53 @@ def make_ghost_icon(master, n=64):
     return img
 
 
+class PageHost(ttk.Frame):
+    """Shows one page at a time, picked in the sidebar. Has the few
+    ttk.Notebook methods the page builders use, so a page is added the same way."""
+
+    def __init__(self, master, on_change=None):
+        super().__init__(master)
+        self.rowconfigure(0, weight=1)
+        self.columnconfigure(0, weight=1)
+        self._pages, self._current, self._on_change = {}, None, on_change
+
+    def add(self, child, text):
+        self._pages[text] = child
+
+    def tabs(self):
+        return list(self._pages)
+
+    def page(self):
+        """Frame of the visible page (None before the first select)."""
+        return self._pages.get(self._current)
+
+    def select(self, name=None):
+        """Current page name, or switch to `name`."""
+        if name is None or name == self._current:
+            return self._current
+        frame = self._pages[name]
+        if self._current is not None:
+            self._pages[self._current].grid_remove()
+        frame.grid(row=0, column=0, sticky="nsew")
+        self._current = name
+        if self._on_change:
+            self._on_change(name)
+        return name
+
+
 class GhostReconGUI:
+    # Sidebar: (group, pages). Every page a builder adds must be listed once.
+    NAV = (
+        ("Project", ("Scope", "Notes", "Checklist", "One-Stop")),
+        ("Recon", ("Subdomains", "Live Hosts", "URLs & Patterns", "Ports", "JS & Secrets",
+                   "Takeover", "Vhosts", "API Routes", "Screenshots")),
+        ("Discovery", ("Dir Busting", "Parameters", "403 Bypass")),
+        ("Vulnerabilities", ("Nuclei", "SSRF", "CORS", "CRLF", "Open Redirect",
+                             "SQLi · SQLMap", "LFI · LFImap", "XSS · Dalfox", "WPScan",
+                             "Nikto")),
+        ("Loot", ("Secrets", "Exposure", "File Analysis")),
+    )
+
     def __init__(self, master):
         self.master = master
         master.title("GhostRecon — @TitoSantana00")
@@ -708,8 +754,8 @@ class GhostReconGUI:
             master.iconphoto(True, *self._icons)
         except tk.TclError:
             pass
-        master.geometry("1200x800")
-        master.minsize(900, 640)
+        master.geometry("1320x820")
+        master.minsize(1000, 640)
 
         self.theme_name = "dark"
         self.running = False
@@ -993,7 +1039,7 @@ class GhostReconGUI:
         row += 1
         lfi_cb = tk.BooleanVar(value=g["lfi_allow_callbacks"])
         ttk.Checkbutton(frm, text="Allow LFImap external callbacks (RFI / reverse shell / "
-                                 "--callback) in Active Testing", variable=lfi_cb
+                                 "--callback) on the LFImap page", variable=lfi_cb
                         ).grid(row=row, column=0, columnspan=3, sticky="w")
         row += 1
         ttk.Label(frm, text="Off by default: LFImap runs only local-inclusion techniques and "
@@ -1024,7 +1070,7 @@ class GhostReconGUI:
         ttk.Entry(frm, textvariable=otx_key, show="*").grid(
             row=row, column=1, columnspan=2, sticky="ew", padx=4)
         row += 1
-        ttk.Label(frm, text="Used by stage 1 (Subdomains). OTX anonymous access is now "
+        ttk.Label(frm, text="Used by the Subdomains page. OTX anonymous access is now "
                             "rate-limited — a free key is recommended.\nKeys are stored "
                             "locally in settings.json (chmod 600) and sent only to their "
                             "own service.", foreground=t["tab_fg"]
@@ -1094,31 +1140,57 @@ class GhostReconGUI:
         self.master.config(menu=menubar)
 
     # ------------------------------------------------------------------ #
-    # Main layout: Notebook with one tab per pipeline stage
+    # Main layout: sidebar on the left, one page at a time on the right
     # ------------------------------------------------------------------ #
     def create_main_widgets(self):
         self.master.grid_rowconfigure(0, weight=1)
         self.master.grid_rowconfigure(1, weight=0)
         self.master.grid_columnconfigure(0, weight=1)
 
-        self.notebook = ttk.Notebook(self.master)
-        self.notebook.grid(row=0, column=0, sticky="nsew", padx=8, pady=8)
+        body = ttk.Frame(self.master)
+        body.grid(row=0, column=0, sticky="nsew", padx=8, pady=8)
+        body.rowconfigure(1, weight=1)
+        body.columnconfigure(1, weight=1)
+        side = ttk.Frame(body)
+        side.grid(row=0, column=0, rowspan=2, sticky="ns", padx=(0, 8))
+        side.rowconfigure(0, weight=1)
+        self.nav = ttk.Treeview(side, show="tree", selectmode="browse", style="Nav.Treeview")
+        self.nav.column("#0", width=185, stretch=False)
+        self.nav.grid(row=0, column=0, sticky="ns")
+        sb = ttk.Scrollbar(side, command=self.nav.yview)
+        sb.grid(row=0, column=1, sticky="ns")
+        self.nav["yscrollcommand"] = sb.set
+        self.nav.tag_configure("group", font=("Helvetica", 10, "bold"))
+        self.nav.bind("<<TreeviewSelect>>", self._on_nav)
+        self.page_title = ttk.Label(body, font=("Helvetica", 14, "bold"))
+        self.page_title.grid(row=0, column=1, sticky="w", padx=4, pady=(0, 2))
 
-        self.outputs = {}  # tab name -> Text widget (order must match tab order)
-        self._build_scope_tab()
-        self._build_notes_tab()
-        self._build_oneshot_tab()
-        self._build_subdomain_tab()
-        self._build_livehost_tab()
-        self._build_url_tab()
-        self._build_port_tab()
-        self._build_vuln_tab()
-        self._build_dirbust_tab()
-        self._build_reconplus_tab()
-        self._build_webscan_tab()
-        self._build_active_tab()
-        self._build_vulnscan_tab()
-        self._build_fileanalysis_tab()
+        self.notebook = PageHost(body, self._on_page)
+        self.notebook.grid(row=1, column=1, sticky="nsew")
+
+        self.outputs = {}  # page key -> output Text widget
+        for build in (self._build_scope_tab, self._build_notes_tab,
+                      self._build_checklist_page, self._build_oneshot_tab,
+                      self._build_subdomain_tab, self._build_livehost_tab,
+                      self._build_url_tab, self._build_port_tab, self._build_vuln_tab,
+                      self._build_dirbust_tab, self._build_fileanalysis_tab):
+            build()
+        for build in (self._build_js_subtab, self._build_takeover_subtab,
+                      self._build_params_subtab, self._build_vhost_subtab,
+                      self._build_api_subtab, self._build_screenshots_subtab,
+                      self._build_bypass_subtab, self._build_wpscan_subtab,
+                      self._build_nikto_subtab, self._build_sqlmap_subtab,
+                      self._build_lfimap_subtab, self._build_dalfox_subtab,
+                      self._build_cors_subtab, self._build_crlf_subtab,
+                      self._build_openredirect_subtab, self._build_ssrf_subtab,
+                      self._build_secrets_subtab, self._build_exposure_subtab):
+            build(self.notebook)
+        for group, pages in self.NAV:
+            self.nav.insert("", tk.END, iid=f"group:{group}", text=group, open=True,
+                            tags=("group",))
+            for name in pages:
+                self.nav.insert(f"group:{group}", tk.END, iid=name, text=name)
+        self.notebook.select("Scope")
 
         # Bottom control/status bar
         bottom = ttk.Frame(self.master, padding=(8, 4))
@@ -1134,12 +1206,28 @@ class GhostReconGUI:
         self.stop_button = ttk.Button(bottom, text="Stop", command=self.stop_scan,
                                        state=tk.DISABLED)
         self.stop_button.grid(row=0, column=2, padx=4)
-        ttk.Button(bottom, text="Save Active Tab",
+        ttk.Button(bottom, text="Save Output",
                    command=self.save_active_output).grid(row=0, column=3, padx=4)
-        ttk.Button(bottom, text="Clear Active Tab",
+        ttk.Button(bottom, text="Clear Output",
                    command=self.clear_active_output).grid(row=0, column=4, padx=4)
         ttk.Button(bottom, text="Clear Input",
                    command=self.clear_active_input).grid(row=0, column=5, padx=4)
+
+    def _on_nav(self, _event=None):
+        """Sidebar click: open the page (group headings only fold)."""
+        sel = self.nav.selection()
+        if sel and sel[0] in self.notebook.tabs():
+            self.notebook.select(sel[0])
+
+    def _on_page(self, name):
+        """Page changed, by click or by code: keep sidebar and title in step."""
+        group = next(g for g, pages in self.NAV if name in pages)
+        self.page_title.config(text=f"{group}  ›  {name}")
+        if self.nav.selection() != (name,):
+            self.nav.selection_set(name)
+        self.nav.see(name)
+        if name == "Checklist":
+            self._cl_on_show()
 
     def _make_output(self, parent):
         frame = ttk.Frame(parent)
@@ -1159,9 +1247,9 @@ class GhostReconGUI:
         return text
 
     # --- Tab: Scope ------------------------------------------------------- #
-    # Must match the notebook tab labels exactly: _select_tab() looks them up.
-    STAGE_TARGETS = ["1. Subdomains", "2. Live Hosts", "3. URLs & Patterns",
-                     "4. Ports", "5. Vulnerabilities", "6. Dir Busting"]
+    # Must match the page names exactly: _select_tab() looks them up.
+    STAGE_TARGETS = ["Subdomains", "Live Hosts", "URLs & Patterns",
+                     "Ports", "Nuclei", "Dir Busting"]
 
     def _build_scope_tab(self):
         tab = ttk.Frame(self.notebook, padding=10)
@@ -1237,7 +1325,7 @@ class GhostReconGUI:
                        font=("Courier New", 10), relief=tk.FLAT, bd=0)
         text.grid(row=0, column=0, sticky="ew")
         text._gr_output = True
-        self.outputs["scope"] = text   # keep aligned with tab order (first tab)
+        self.outputs["scope"] = text   # output pane of the Scope page
 
     def _scope_load_file(self):
         path = filedialog.askopenfilename(
@@ -1326,12 +1414,12 @@ class GhostReconGUI:
         plain = [h[2:] if h.startswith("*.") else h for h in hosts]
         dest = self.scope_dest.get()
         widget_map = {
-            "1. Subdomains": ("entry", "domain_entry"),
-            "2. Live Hosts": ("text", "hosts_input"),
-            "3. URLs & Patterns": ("entry", "url_entry"),
-            "4. Ports": ("entry", "port_entry"),
-            "5. Vulnerabilities": ("text", "vuln_input"),
-            "6. Dir Busting": ("text", "dirbust_input"),
+            "Subdomains": ("entry", "domain_entry"),
+            "Live Hosts": ("text", "hosts_input"),
+            "URLs & Patterns": ("entry", "url_entry"),
+            "Ports": ("entry", "port_entry"),
+            "Nuclei": ("text", "vuln_input"),
+            "Dir Busting": ("text", "dirbust_input"),
         }
         kind, attr = widget_map[dest]
         widget = getattr(self, attr)
@@ -1348,11 +1436,367 @@ class GhostReconGUI:
         self.update_status(f"Sent {msg} to {dest}")
 
     def _select_tab(self, label):
-        """Select a top-level tab by its label (robust to tabs being added/reordered)."""
-        for tab_id in self.notebook.tabs():
-            if self.notebook.tab(tab_id, "text") == label:
-                self.notebook.select(tab_id)
-                return
+        """Open a page by its name."""
+        if label in self.notebook.tabs():
+            self.notebook.select(label)
+
+    # --- Page: Checklist — per-target web app testing checklist ------------ #
+    # Checks come from checklist.json:
+    #   {"url": ..., "sections": [{"section": ..., "pages": [{"title": ..., "url": ...,
+    #    "checks": [[id, priority 0-4, title, optional url], ...]}]}]}
+    # Progress is stored per target in notes.db. Tk main thread only.
+    CL_MARKS = {"": "☐", "done": "☑", "finding": "⚑", "n/a": "–"}
+    # First match wins: (words in the check title, page that helps with it).
+    CL_TOOLS = (
+        (r'\bssrf\b', "SSRF"), (r'\bcors\b', "CORS"), (r'\bcrlf\b|response splitting', "CRLF"),
+        (r'open.redirect', "Open Redirect"), (r'takeover.*(?:cname|dns|subdomain)|'
+                                              r'(?:cname|subdomain).*takeover', "Takeover"),
+        (r'\bsqli\b|sql injection', "SQLi · SQLMap"),
+        (r'\blfi\b|path.traversal|file read|local file', "LFI · LFImap"),
+        (r'\bxss\b', "XSS · Dalfox"), (r'graphql|swagger|openapi|api schema', "API Routes"),
+        (r'403', "403 Bypass"), (r'v(?:irtual )?hosts?\b', "Vhosts"),
+        (r'\bwpscan\b|wordpress', "WPScan"),
+        (r'\.git\b|\.env\b|exposed|backup|vcs', "Exposure"),
+        (r'source.?maps?|\bjs\b|javascript|client code', "JS & Secrets"),
+        (r'secrets?\b.*(?:repo|github|git)', "Secrets"),
+        (r'\barjun\b|param names|hidden param', "Parameters"),
+        (r'subdomain|passive sources|\bct.?log', "Subdomains"),
+        (r'\bports?\b|\bnmap\b', "Ports"), (r'\bhttpx\b|fingerprint', "Live Hosts"),
+        (r'content.*discovery|directory|file brute', "Dir Busting"),
+        (r'known url|crawl', "URLs & Patterns"), (r'\bcve-\d|\bnuclei\b', "Nuclei"))
+
+    @staticmethod
+    def _load_checklist():
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "checklist.json")
+        try:
+            with open(path, encoding="utf-8") as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            return None
+
+    @classmethod
+    def _cl_tool_for(cls, title):
+        return next((page for rx, page in cls.CL_TOOLS if re.search(rx, title, re.I)), "")
+
+    def _cl_db(self):
+        db = self._notes_db()
+        db.execute("""CREATE TABLE IF NOT EXISTS checklist (
+                          target   TEXT NOT NULL,
+                          check_id TEXT NOT NULL,
+                          status   TEXT NOT NULL DEFAULT '',
+                          note     TEXT NOT NULL DEFAULT '',
+                          updated  TEXT NOT NULL,
+                          PRIMARY KEY (target, check_id))""")
+        return db
+
+    def _build_checklist_page(self):
+        tab = ttk.Frame(self.notebook, padding=10)
+        self.notebook.add(tab, text="Checklist")
+        tab.columnconfigure(0, weight=1)
+        tab.rowconfigure(2, weight=1)
+        self.checklist = self._load_checklist()
+        if not self.checklist:
+            ttk.Label(tab, text="checklist.json is missing or unreadable. It belongs next "
+                                "to ghostrecon.py.").grid(sticky="w")
+            return
+        self._cl_state = {}         # check id -> (status, note) for the shown target
+        self._cl_info = {}          # check id -> (priority, title, url, tool page)
+
+        ctl = ttk.Frame(tab)
+        ctl.grid(row=0, column=0, sticky="ew")
+        ttk.Label(ctl, text="Target:").pack(side="left")
+        self.cl_target = ttk.Combobox(ctl, width=30, postcommand=self._cl_fill_targets)
+        self.cl_target.pack(side="left", padx=4)
+        for ev in ("<<ComboboxSelected>>", "<Return>", "<FocusOut>"):
+            self.cl_target.bind(ev, lambda e: self._cl_switch_target())
+        ttk.Label(ctl, text="  Priority:").pack(side="left")
+        self.cl_prio = ttk.Combobox(ctl, state="readonly", width=8,
+                                    values=["all", "P1", "P1–P2", "P1–P3"])
+        self.cl_prio.set("all")
+        self.cl_prio.pack(side="left", padx=4)
+        ttk.Label(ctl, text="  Show:").pack(side="left")
+        self.cl_show = ttk.Combobox(ctl, state="readonly", width=8,
+                                    values=["all", "open", "done", "finding", "n/a"])
+        self.cl_show.set("all")
+        self.cl_show.pack(side="left", padx=4)
+        for box in (self.cl_prio, self.cl_show):
+            box.bind("<<ComboboxSelected>>", lambda e: self._cl_rebuild())
+        ttk.Label(ctl, text="  Search:").pack(side="left")
+        self.cl_search = tk.StringVar()
+        self.cl_search.trace_add("write", lambda *a: self._cl_rebuild())
+        ttk.Entry(ctl, textvariable=self.cl_search, width=20).pack(side="left", padx=4)
+
+        self.cl_progress = ttk.Label(tab, text="")
+        self.cl_progress.grid(row=1, column=0, sticky="w", pady=6)
+
+        wrap = ttk.Frame(tab)
+        wrap.grid(row=2, column=0, sticky="nsew")
+        wrap.rowconfigure(0, weight=1)
+        wrap.columnconfigure(0, weight=1)
+        self.cl_tree = ttk.Treeview(wrap, columns=("prio", "tool", "note"),
+                                    selectmode="extended")
+        for col, label, width, stretch in (("#0", "Check", 540, True),
+                                           ("prio", "Priority", 75, False),
+                                           ("tool", "Tool page", 130, False),
+                                           ("note", "Note", 160, True)):
+            self.cl_tree.heading(col, text=label, anchor="w")
+            self.cl_tree.column(col, width=width, stretch=stretch, anchor="w")
+        self.cl_tree.grid(row=0, column=0, sticky="nsew")
+        sb = ttk.Scrollbar(wrap, command=self.cl_tree.yview)
+        sb.grid(row=0, column=1, sticky="ns")
+        self.cl_tree["yscrollcommand"] = sb.set
+        self.cl_tree.tag_configure("done", foreground="#888888")
+        self.cl_tree.tag_configure("n/a", foreground="#888888")
+        self.cl_tree.tag_configure("finding", foreground="#e67e22")
+        self.cl_tree.bind("<<TreeviewSelect>>", self._cl_on_select)
+        self.cl_tree.bind("<space>", lambda e: (self._cl_toggle_done(), "break")[1])
+
+        note = ttk.Frame(tab)
+        note.grid(row=3, column=0, sticky="ew", pady=(6, 0))
+        note.columnconfigure(1, weight=1)
+        ttk.Label(note, text="Note:").grid(row=0, column=0)
+        self.cl_note = ttk.Entry(note, state="disabled")
+        self.cl_note.grid(row=0, column=1, sticky="ew", padx=4)
+        self._cl_note_for = None            # check id the note box belongs to
+        self.cl_note.bind("<Return>", lambda e: self._cl_save_note())
+        self.cl_note.bind("<FocusOut>", lambda e: self._cl_save_note())
+
+        bar = ttk.Frame(tab)
+        bar.grid(row=4, column=0, sticky="ew", pady=(6, 0))
+        for label, status in (("Done (space)", "done"), ("Finding", "finding"),
+                              ("N/A", "n/a"), ("Reset", "")):
+            ttk.Button(bar, text=label, command=lambda s=status: self._cl_mark(s)).pack(
+                side="left", padx=(0, 4))
+        ttk.Button(bar, text="How to test (web)", command=self._cl_open_steps).pack(
+            side="right")
+        self.cl_goto = ttk.Button(bar, text="Go to tool page", state="disabled",
+                                  command=self._cl_open_tool)
+        self.cl_goto.pack(side="right", padx=4)
+        ttk.Label(tab, text="Marking a page or section applies to every check shown in it. "
+                            "Steps and payloads open in your browser.",
+                  foreground="#888").grid(
+            row=5, column=0, sticky="w", pady=(6, 0))
+
+        for sec in self.checklist["sections"]:
+            for page in sec["pages"]:
+                for cid, prio, title, *url in page["checks"]:
+                    self._cl_info[cid] = (prio, title, url[0] if url else page["url"],
+                                          self._cl_tool_for(title))
+        self._cl_shown = ""         # target whose progress is on screen
+        self._cl_rebuild()
+
+    def _cl_fill_targets(self):
+        """Dropdown: current target, targets with progress, then noted assets."""
+        db = self._cl_db()
+        rows = [r[0] for r in db.execute("SELECT target FROM checklist GROUP BY target "
+                                         "ORDER BY MAX(updated) DESC")]
+        rows += [r[0] for r in db.execute("SELECT DISTINCT host FROM assets WHERE "
+                                          "scope != 'out' ORDER BY host LIMIT 500")]
+        cur = self.state.get("target")
+        self.cl_target["values"] = list(dict.fromkeys(([cur] if cur else []) + rows))
+
+    def _cl_on_show(self):
+        """Page opened: offer the target being scanned if none is chosen yet."""
+        if self.checklist and not self.cl_target.get().strip() and self.state.get("target"):
+            self.cl_target.set(self.state["target"])
+            self._cl_switch_target()
+
+    def _cl_switch_target(self):
+        target = self.cl_target.get().strip().lower()
+        if target == self._cl_shown:
+            return
+        self._cl_save_note()
+        self._cl_note_for = None    # the box still holds the old target's note
+        self._cl_shown = target
+        self._cl_state = {cid: (status, note) for cid, status, note in self._cl_db().execute(
+            "SELECT check_id, status, note FROM checklist WHERE target = ?", (target,))} \
+            if target else {}
+        self._cl_rebuild()
+
+    def _cl_label(self, cid):
+        return f"{self.CL_MARKS[self._cl_state.get(cid, ('', ''))[0]]}  {self._cl_info[cid][1]}"
+
+    def _cl_rebuild(self):
+        """Fill the tree from the filters, keeping what was expanded/selected."""
+        tree, want = self.cl_tree, self.cl_search.get().strip().lower()
+        self._cl_save_note()
+        was_open = {i for s in tree.get_children() for i in (s, *tree.get_children(s))
+                    if tree.item(i, "open")}
+        selected = tree.selection()
+        tree.delete(*tree.get_children())
+        cap = {"P1": 1, "P1–P2": 2, "P1–P3": 3}.get(self.cl_prio.get(), 9)
+        show = self.cl_show.get()
+        filtered = bool(want) or show not in ("all", "open")
+        for si, sec in enumerate(self.checklist["sections"]):
+            sid = tree.insert("", tk.END, iid=f"s{si}", tags=("section",),
+                              open=filtered or f"s{si}" in was_open)
+            for pi, page in enumerate(sec["pages"]):
+                hits = []
+                for cid, prio, title, *_url in page["checks"]:
+                    status = self._cl_state.get(cid, ("", ""))[0]
+                    if (prio or (1 if cap == 9 else 9)) > cap or \
+                            (show != "all" and (status or "open") != show) or \
+                            (want and want not in f"{title} {page['title']}".lower()):
+                        continue
+                    hits.append(cid)
+                # Reference pages have no checks: keep them as plain links.
+                if not hits and (page["checks"] or filtered):
+                    continue
+                pid = tree.insert(sid, tk.END, iid=f"p{si}.{pi}",
+                                  open=filtered or f"p{si}.{pi}" in was_open)
+                for cid in hits:
+                    prio, _t, _u, tool = self._cl_info[cid]
+                    status, note = self._cl_state.get(cid, ("", ""))
+                    tree.insert(pid, tk.END, iid=cid, text=self._cl_label(cid),
+                                values=(f"P{prio}" if prio else "", tool, note),
+                                tags=(status,) if status else ())
+            if not tree.get_children(sid):
+                tree.delete(sid)
+        tree.selection_set([i for i in selected if tree.exists(i)])
+        self._cl_on_select()
+        self._cl_counts()
+
+    def _cl_counts(self):
+        """Refresh the per-section/page counters and the progress line."""
+        def handled(checks):
+            return sum(1 for c in checks if self._cl_state.get(c[0], ("", ""))[0])
+        for si, sec in enumerate(self.checklist["sections"]):
+            every = [c for p in sec["pages"] for c in p["checks"]]
+            if self.cl_tree.exists(f"s{si}"):
+                self.cl_tree.item(f"s{si}", text=sec["section"] + (
+                    f"  ({handled(every)}/{len(every)})" if every else "  (reference)"))
+            for pi, page in enumerate(sec["pages"]):
+                if self.cl_tree.exists(f"p{si}.{pi}"):
+                    n = len(page["checks"])
+                    self.cl_tree.item(f"p{si}.{pi}", text=page["title"] + (
+                        f"  ({handled(page['checks'])}/{n})" if n else ""))
+        by = {}
+        for cid, (status, _n) in self._cl_state.items():
+            if status and cid in self._cl_info:
+                by[status] = by.get(status, 0) + 1
+        self.cl_progress.config(text=(
+            f"{self._cl_shown}: {sum(by.values())} of {len(self._cl_info)} checks handled — "
+            f"{by.get('done', 0)} done, {by.get('finding', 0)} finding(s), "
+            f"{by.get('n/a', 0)} n/a") if self._cl_shown else
+            f"{len(self._cl_info)} checks. Enter a target above to track progress for it.")
+
+    def _cl_selected(self):
+        """Selected check ids; a page or section stands for its visible checks."""
+        out = []
+        for iid in self.cl_tree.selection():
+            stack = [iid]
+            while stack:
+                i = stack.pop(0)
+                if i in self._cl_info:
+                    out.append(i)
+                stack = list(self.cl_tree.get_children(i)) + stack
+        return list(dict.fromkeys(out))
+
+    def _cl_store(self, cid, status, note):
+        db = self._cl_db()
+        if status or note:
+            db.execute("INSERT INTO checklist VALUES (?,?,?,?,?) ON CONFLICT(target, check_id)"
+                       " DO UPDATE SET status=excluded.status, note=excluded.note, "
+                       "updated=excluded.updated",
+                       (self._cl_shown, cid, status, note, self._now()))
+            self._cl_state[cid] = (status, note)
+        else:
+            db.execute("DELETE FROM checklist WHERE target=? AND check_id=?",
+                       (self._cl_shown, cid))
+            self._cl_state.pop(cid, None)
+        if self.cl_tree.exists(cid):
+            self.cl_tree.item(cid, text=self._cl_label(cid), tags=(status,) if status else ())
+            self.cl_tree.set(cid, "note", note)
+
+    def _cl_mark(self, status):
+        self._cl_switch_target()
+        cids = self._cl_selected()
+        if not cids:
+            return
+        if not self._cl_shown:
+            messagebox.showinfo("Checklist", "Enter a target first, e.g. app.example.com")
+            return
+        if len(cids) > 25 and not messagebox.askyesno(
+                "Checklist", f"Change {len(cids)} checks for {self._cl_shown}?"):
+            return
+        for cid in cids:
+            self._cl_store(cid, status, self._cl_state.get(cid, ("", ""))[1])
+        self._cl_db().commit()
+        self._cl_counts()
+
+    def _cl_toggle_done(self):
+        cids = self._cl_selected()
+        if cids:
+            every = all(self._cl_state.get(c, ("", ""))[0] == "done" for c in cids)
+            self._cl_mark("" if every else "done")
+
+    def _cl_on_select(self, _event=None):
+        self._cl_save_note()
+        sel = self.cl_tree.selection()
+        one = sel[0] if len(sel) == 1 and sel[0] in self._cl_info else None
+        self.cl_goto.config(state="normal" if one and self._cl_info[one][3] else "disabled")
+        self.cl_note.config(state="normal")
+        self.cl_note.delete(0, tk.END)
+        if one and self._cl_shown:
+            self.cl_note.insert(0, self._cl_state.get(one, ("", ""))[1])
+            self._cl_note_for = one
+        else:
+            self._cl_note_for = None
+            self.cl_note.config(state="disabled")
+
+    def _cl_save_note(self):
+        cid = self._cl_note_for
+        if cid and self._cl_shown:
+            status, old = self._cl_state.get(cid, ("", ""))
+            new = self.cl_note.get().strip()
+            if new != old:
+                self._cl_store(cid, status, new)
+                self._cl_db().commit()
+
+    def _cl_open_steps(self):
+        import webbrowser
+        sel = self.cl_tree.selection()
+        iid = sel[0] if sel else ""
+        if iid in self._cl_info:
+            url = self._cl_info[iid][2]
+        elif iid.startswith("p"):
+            si, pi = map(int, iid[1:].split("."))
+            url = self.checklist["sections"][si]["pages"][pi]["url"]
+        else:
+            url = self.checklist["url"]
+        webbrowser.open_new_tab(url)
+
+    def _cl_open_tool(self):
+        sel = self.cl_tree.selection()
+        if len(sel) == 1 and sel[0] in self._cl_info and self._cl_info[sel[0]][3]:
+            self._select_tab(self._cl_info[sel[0]][3])
+
+    def _cl_export(self):
+        """Save the shown target's progress as Markdown."""
+        self._cl_save_note()
+        if not self._cl_state:
+            messagebox.showinfo("Checklist", "Nothing to export for this target yet.")
+            return
+        path = filedialog.asksaveasfilename(
+            defaultextension=".md", initialfile=f"checklist_{sanitize_for_path(self._cl_shown)}.md",
+            filetypes=[("Markdown", "*.md"), ("All files", "*.*")])
+        if not path:
+            return
+        out = [f"# Checklist — {self._cl_shown}", "", self.cl_progress.cget("text"), ""]
+        for sec in self.checklist["sections"]:
+            for page in sec["pages"]:
+                rows = [c for c in page["checks"] if c[0] in self._cl_state]
+                if rows:
+                    out += [f"## {sec['section']}: {page['title']}", ""]
+                    for cid, prio, title, *_u in rows:
+                        status, note = self._cl_state[cid]
+                        out.append(f"- [{'x' if status else ' '}] {f'P{prio} ' if prio else ''}"
+                                   f"{title} — **{status or 'open'}**"
+                                   + (f" — {note}" if note else ""))
+                    out.append("")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("\n".join(out) + "\n")
+        self.update_status(f"Checklist saved to {path}")
 
     # --- Tab: Notes — per-asset notebook backed by SQLite ------------------ #
     # Every scope asset (auto-imported when a scope file loads) plus anything
@@ -1630,6 +2074,8 @@ class GhostReconGUI:
             pass
         try:
             self._notes_save()
+            if getattr(self, "checklist", None):
+                self._cl_save_note()
             if getattr(self, "_notes_conn", None) is not None:
                 self._notes_conn.close()
         except Exception:
@@ -1701,7 +2147,7 @@ class GhostReconGUI:
         subs = self.state.get("subdomains") or []
         if not subs:
             messagebox.showinfo("Notes", "No discovered subdomains yet — run "
-                                         "1. Subdomains (or One-Stop) first.")
+                                         "Subdomains (or One-Stop) first.")
             return
         program = self._notes_program_name()
         added = skipped = 0
@@ -1822,7 +2268,7 @@ class GhostReconGUI:
 
     def _build_oneshot_tab(self):
         tab = ttk.Frame(self.notebook, padding=10)
-        self.notebook.add(tab, text="★ One-Stop")
+        self.notebook.add(tab, text="One-Stop")
         tab.columnconfigure(1, weight=1)
 
         ttk.Label(tab, text="One-Stop Recon — give one URL, run the whole pipeline",
@@ -1832,7 +2278,7 @@ class GhostReconGUI:
                   text=("Chains every recon stage from a single target and streams all "
                         "output here. Results also land in results/<target>/. SQLMap, "
                         "LFImap and Dalfox are intentionally excluded — they need "
-                        "targeted parameters/request files; run them from Active Testing.")
+                        "targeted parameters/request files; run them from the Vulnerabilities pages.")
                   ).grid(row=1, column=0, columnspan=3, sticky="w", pady=(0, 8))
 
         ttk.Label(tab, text="Target URL / domain:").grid(row=2, column=0, sticky="w", padx=5)
@@ -1874,13 +2320,13 @@ class GhostReconGUI:
                     ).pack(side="left", padx=4)
         ttk.Checkbutton(ctl, text="Also run amass (slow; opt-in)",
                         variable=self._amass_var()).pack(side="left", padx=(16, 0))
-        ttk.Checkbutton(ctl, text="Recurse into subdomains (settings on Subdomains tab)",
+        ttk.Checkbutton(ctl, text="Recurse into subdomains (settings on Subdomains page)",
                         variable=self._recurse_vars()[0]).pack(side="left", padx=(16, 0))
 
         extrow = ttk.Frame(tab)
         extrow.grid(row=5, column=0, columnspan=3, sticky="w", padx=4, pady=(0, 4))
         ttk.Label(extrow, text="Dir busting extensions:").pack(side="left", padx=(0, 4))
-        self._ext_widgets(extrow, hint="e.g. .aspx,.html — shared with the Dir Busting tab")
+        self._ext_widgets(extrow, hint="e.g. .aspx,.html — shared with the Dir Busting page")
 
         self.ro_output = self._make_output(tab)
 
@@ -1891,7 +2337,7 @@ class GhostReconGUI:
     # --- Tab: Subdomains -------------------------------------------------- #
     def _build_subdomain_tab(self):
         tab = ttk.Frame(self.notebook, padding=10)
-        self.notebook.add(tab, text="1. Subdomains")
+        self.notebook.add(tab, text="Subdomains")
 
         ttk.Label(tab, text="Domain:").grid(row=0, column=0, sticky="w", padx=5, pady=5)
         self.domain_entry = ttk.Entry(tab, width=45)
@@ -1929,7 +2375,7 @@ class GhostReconGUI:
 
     def _ext_widgets(self, parent, hint):
         """Extensions entry + 'bare words' toggle, packed into `parent`. The
-        variables are shared, so the Dir Busting tab and One-Stop stay in sync."""
+        variables are shared, so the Dir Busting page and One-Stop stay in sync."""
         if not hasattr(self, "db_extensions"):
             self.db_extensions = tk.StringVar(value="")
             self.db_ext_bare = tk.BooleanVar(value=True)
@@ -1971,7 +2417,7 @@ class GhostReconGUI:
     # --- Tab: Live Hosts -------------------------------------------------- #
     def _build_livehost_tab(self):
         tab = ttk.Frame(self.notebook, padding=10)
-        self.notebook.add(tab, text="2. Live Hosts")
+        self.notebook.add(tab, text="Live Hosts")
 
         ttk.Label(tab, text="Hosts (one per line, or use previous stage):"
                   ).grid(row=0, column=0, columnspan=3, sticky="w", padx=5, pady=(5, 0))
@@ -1980,7 +2426,7 @@ class GhostReconGUI:
         self.hosts_input.grid(row=1, column=0, columnspan=3, sticky="ew", padx=5, pady=5)
         tab.columnconfigure(0, weight=1)
 
-        ttk.Button(tab, text="Load subdomains from stage 1",
+        ttk.Button(tab, text="Load found subdomains",
                    command=lambda: self._load_into(self.hosts_input, "subdomains")
                    ).grid(row=2, column=0, sticky="w", padx=5)
         btn = ttk.Button(tab, text="Probe with httpx",
@@ -1993,7 +2439,7 @@ class GhostReconGUI:
     # --- Tab: URLs -------------------------------------------------------- #
     def _build_url_tab(self):
         tab = ttk.Frame(self.notebook, padding=10)
-        self.notebook.add(tab, text="3. URLs & Patterns")
+        self.notebook.add(tab, text="URLs & Patterns")
 
         ttk.Label(tab, text="Domain/URL:").grid(row=0, column=0, sticky="w", padx=5, pady=5)
         self.url_entry = ttk.Entry(tab, width=40)
@@ -2035,7 +2481,7 @@ class GhostReconGUI:
     # --- Tab: Ports ------------------------------------------------------- #
     def _build_port_tab(self):
         tab = ttk.Frame(self.notebook, padding=10)
-        self.notebook.add(tab, text="4. Ports")
+        self.notebook.add(tab, text="Ports")
 
         ttk.Label(tab, text="Host/IP:").grid(row=0, column=0, sticky="w", padx=5, pady=5)
         self.port_entry = ttk.Entry(tab, width=40)
@@ -2058,7 +2504,7 @@ class GhostReconGUI:
     # --- Tab: Vulnerabilities (nuclei) ----------------------------------- #
     def _build_vuln_tab(self):
         tab = ttk.Frame(self.notebook, padding=10)
-        self.notebook.add(tab, text="5. Vulnerabilities")
+        self.notebook.add(tab, text="Nuclei")
 
         ttk.Label(tab, text="Targets (one per line, or use live hosts):"
                   ).grid(row=0, column=0, columnspan=3, sticky="w", padx=5, pady=(5, 0))
@@ -2067,7 +2513,7 @@ class GhostReconGUI:
         self.vuln_input.grid(row=1, column=0, columnspan=3, sticky="ew", padx=5, pady=5)
         tab.columnconfigure(0, weight=1)
 
-        ttk.Button(tab, text="Load live hosts from stage 2",
+        ttk.Button(tab, text="Load live hosts",
                    command=lambda: self._load_into(self.vuln_input, "live_hosts")
                    ).grid(row=2, column=0, sticky="w", padx=5)
 
@@ -2088,7 +2534,7 @@ class GhostReconGUI:
     # --- Tab: Directory busting (dirb + ffuf) ---------------------------- #
     def _build_dirbust_tab(self):
         tab = ttk.Frame(self.notebook, padding=10)
-        self.notebook.add(tab, text="6. Dir Busting")
+        self.notebook.add(tab, text="Dir Busting")
         tab.columnconfigure(0, weight=1)
 
         ttk.Label(tab, text="Target URLs (one per line, or use live hosts):"
@@ -2099,7 +2545,7 @@ class GhostReconGUI:
 
         row2 = ttk.Frame(tab)
         row2.grid(row=2, column=0, columnspan=4, sticky="ew", padx=5)
-        ttk.Button(row2, text="Load live hosts from stage 2",
+        ttk.Button(row2, text="Load live hosts",
                    command=self._load_live_urls).pack(side="left")
         self.db_use_dirb = tk.BooleanVar(value=True)
         self.db_use_ffuf = tk.BooleanVar(value=True)
@@ -2321,7 +2767,7 @@ class GhostReconGUI:
         # Prefer httpx URLs (keep the real scheme); fall back to bare hosts.
         items = self.state.get("live_urls") or self.state.get("live_hosts")
         if not items:
-            messagebox.showinfo("No data", "No live hosts available yet. Run stage 2 first.")
+            messagebox.showinfo("No data", "No live hosts available yet. Run Live Hosts first.")
             return
         self.dirbust_input.delete("1.0", tk.END)
         self.dirbust_input.insert("1.0", "\n".join(items))
@@ -2432,6 +2878,8 @@ class GhostReconGUI:
                              fieldbackground=t["text_bg"], rowheight=20)
         self.style.map("Treeview", background=[("selected", t["accent"])],
                        foreground=[("selected", "#ffffff")])
+        self.style.configure("Nav.Treeview", background=t["bg"], fieldbackground=t["bg"],
+                             foreground=t["fg"], rowheight=22, borderwidth=0)
         self.style.configure("Treeview.Heading", background=t["tab_bg"], foreground=t["tab_fg"])
         self.style.map("Treeview.Heading", background=[("active", t["bg"])])
         extra_inputs = [getattr(self, a, None) for a in (
@@ -2461,7 +2909,7 @@ class GhostReconGUI:
         self.master.after(0, _do)
 
     def clear_active_output(self):
-        if self._on_notes_tab():
+        if self.notebook.select() in ("Notes", "Checklist"):
             return   # never wipe notes from the generic Clear button
         w = self._active_widget()
         if w:
@@ -2470,16 +2918,12 @@ class GhostReconGUI:
             w.config(state="disabled")
 
     def clear_active_input(self):
-        """Clear the primary target input box(es) on the visible (sub-)tab.
+        """Clear the primary target input box(es) on the visible page.
         Only widgets marked `_gr_input` are cleared, so option fields
         (spinboxes, tokens, flags) are left untouched."""
-        if self._on_notes_tab():
+        if self.notebook.select() in ("Notes", "Checklist"):
             return
-        try:
-            frame = self.master.nametowidget(self.notebook.select())
-        except (KeyError, tk.TclError):
-            return
-        for wdg in self._find_inputs(self._active_subframe(frame)):
+        for wdg in self._find_inputs(self.notebook.page()):
             try:
                 if isinstance(wdg, tk.Text):
                     wdg.delete("1.0", tk.END)
@@ -2487,17 +2931,6 @@ class GhostReconGUI:
                     wdg.delete(0, tk.END)
             except tk.TclError:
                 pass
-
-    def _active_subframe(self, frame):
-        """Descend through nested notebooks to the selected sub-tab's frame."""
-        for child in frame.winfo_children():
-            if isinstance(child, ttk.Notebook):
-                try:
-                    return self._active_subframe(
-                        self.master.nametowidget(child.select()))
-                except (KeyError, tk.TclError):
-                    continue
-        return frame
 
     def _find_inputs(self, widget):
         """All `_gr_input`-marked widgets under `widget`."""
@@ -2509,25 +2942,10 @@ class GhostReconGUI:
         return found
 
     def _active_widget(self):
-        """The output Text of the currently visible tab, descending through any
-        nested notebook to its selected sub-tab. Robust to tab add/reorder."""
-        try:
-            frame = self.master.nametowidget(self.notebook.select())
-        except (KeyError, tk.TclError):
-            return next(iter(self.outputs.values()), None)
-        return self._find_output(frame) or next(iter(self.outputs.values()), None)
+        """The output Text of the visible page, or None if it has none."""
+        return self._find_output(self.notebook.page())
 
     def _find_output(self, widget):
-        # Prefer a nested notebook's currently-selected sub-tab.
-        for child in widget.winfo_children():
-            if isinstance(child, ttk.Notebook):
-                try:
-                    sub = self.master.nametowidget(child.select())
-                except (KeyError, tk.TclError):
-                    continue
-                found = self._find_output(sub)
-                if found:
-                    return found
         for child in widget.winfo_children():
             if isinstance(child, tk.Text) and getattr(child, "_gr_output", False):
                 return child
@@ -2536,15 +2954,11 @@ class GhostReconGUI:
                 return found
         return None
 
-    def _on_notes_tab(self):
-        try:
-            return self.notebook.tab(self.notebook.select(), "text") == "Notes"
-        except tk.TclError:
-            return False
-
     def save_active_output(self):
-        if self._on_notes_tab():
+        if self.notebook.select() == "Notes":
             return self._notes_export()
+        if self.notebook.select() == "Checklist":
+            return self._cl_export() if self.checklist else None
         w = self._active_widget()
         content = w.get("1.0", tk.END).strip() if w else ""
         if not content:
@@ -3734,7 +4148,7 @@ class GhostReconGUI:
         return ".".join(labels[-2:])
 
     def _oneshot_dirbust_cfg(self):
-        """Build a minimal valid dirbust cfg from the Dir Busting tab's wordlist
+        """Build a minimal valid dirbust cfg from the Dir Busting page's wordlist
         settings. Returns None (skip) if no usable tool+wordlist is available."""
         dirb_wl = self.dirb_wordlist.get().strip()
         ffuf_wl = self.ffuf_wordlist.get().strip()
@@ -3757,7 +4171,7 @@ class GhostReconGUI:
             # validated in start_oneshot before the pipeline launches
             "exts": self._parse_extensions(self.db_extensions.get()),
             "ext_bare": self.db_ext_bare.get(),
-            # The Dir Busting tab's filters. This used to be hard-coded with
+            # The Dir Busting page's filters. This used to be hard-coded with
             # auto-calibration OFF, so against a catch-all (soft-404) site
             # One-Stop reported every word in the list (4459 on common.txt).
             "fspec": self._dirbust_fspec(),
@@ -3786,7 +4200,7 @@ class GhostReconGUI:
             try:
                 self._dirbust_fspec()
             except ValueError as e:
-                messagebox.showwarning("ffuf filters", f"Dir Busting tab: {e}")
+                messagebox.showwarning("ffuf filters", f"Dir Busting page: {e}")
                 return
         if not any(v.get() for v in self.os_stage_vars.values()):
             messagebox.showwarning("Stages", "Select at least one stage to run.")
@@ -3912,7 +4326,7 @@ class GhostReconGUI:
             if cfg is None:
                 self.append(self.ro_output,
                             "    no dirb/ffuf + wordlist configured "
-                            "(set one in the Dir Busting tab).\n")
+                            "(set one in the Dir Busting page).\n")
                 return "skip"
             self.run_dirbust((live_urls or [target_url])[:lim], cfg)
         elif key == "params":
@@ -4540,7 +4954,7 @@ class GhostReconGUI:
         self._launch(self.run_dirbust, self.outputs["dir"], (targets, cfg))
 
     def _dirbust_fspec(self):
-        """Matchers/filters from the Dir Busting tab. ffuf runs with -mc all so
+        """Matchers/filters from the Dir Busting page. ffuf runs with -mc all so
         every response reaches the live feed; GhostRecon applies these itself
         to decide hits. Shared with One-Stop so both get the same filtering
         (incl. auto-calibration). Raises ValueError with a user message."""
@@ -4906,7 +5320,7 @@ class GhostReconGUI:
         return calib
 
     # ================================================================== #
-    # Recon+ tab (JS & Secrets · Takeover · Params · Vhosts)
+    # Recon and discovery pages (JS & Secrets · Takeover · Params · Vhosts)
     # ================================================================== #
     def _mini_targets(self, parent, label, load_buttons):
         """A small multiline target box + a row of 'load from stage' buttons.
@@ -4934,27 +5348,13 @@ class GhostReconGUI:
             widget.delete(0, tk.END)
             widget.insert(0, items[0])
 
-    def _build_reconplus_tab(self):
-        outer = ttk.Frame(self.notebook, padding=6)
-        self.notebook.add(outer, text="7. Recon+")
-        outer.rowconfigure(0, weight=1)
-        outer.columnconfigure(0, weight=1)
-        inner = ttk.Notebook(outer)
-        inner.grid(row=0, column=0, sticky="nsew")
-        self._build_js_subtab(inner)
-        self._build_takeover_subtab(inner)
-        self._build_params_subtab(inner)
-        self._build_vhost_subtab(inner)
-        self._build_api_subtab(inner)
-        self._build_screenshots_subtab(inner)
-
     # --- JS & Secrets ----------------------------------------------------- #
     def _build_js_subtab(self, nb):
         tab = ttk.Frame(nb, padding=8)
         nb.add(tab, text="JS & Secrets")
         self.js_input = self._mini_targets(
             tab, "JavaScript URLs, or page URLs/hosts to crawl for .js:",
-            [("Load URLs (stage 3)", lambda: self._fill(self.js_input, self.state["urls"])),
+            [("Load found URLs", lambda: self._fill(self.js_input, self.state["urls"])),
              ("Load live hosts", lambda: self._fill(self.js_input, self.state["live_hosts"]))])
         opt = ttk.Frame(tab)
         opt.grid(row=3, column=0, columnspan=4, sticky="w", padx=4, pady=2)
@@ -4979,7 +5379,7 @@ class GhostReconGUI:
         nb.add(tab, text="Takeover")
         self.takeover_input = self._mini_targets(
             tab, "Subdomains / hosts to check for dangling CNAME takeover:",
-            [("Load subdomains (stage 1)",
+            [("Load found subdomains",
               lambda: self._fill(self.takeover_input, self.state["subdomains"])),
              ("Load live hosts",
               lambda: self._fill(self.takeover_input, self.state["live_hosts"])),
@@ -5005,10 +5405,10 @@ class GhostReconGUI:
     # --- Parameter discovery (arjun) -------------------------------------- #
     def _build_params_subtab(self, nb):
         tab = ttk.Frame(nb, padding=8)
-        nb.add(tab, text="Params")
+        nb.add(tab, text="Parameters")
         self.params_input = self._mini_targets(
             tab, "URLs/endpoints to probe for hidden parameters (arjun):",
-            [("Load URLs (stage 3)",
+            [("Load found URLs",
               lambda: self._fill(self.params_input, self.state["urls"])),
              ("Load live URLs",
               lambda: self._fill(self.params_input, self.state.get("live_urls", [])))])
@@ -5142,19 +5542,8 @@ class GhostReconGUI:
         return None
 
     # ================================================================== #
-    # Web Scan tab (403 Bypass · WPScan · Nikto)
+    # Web scan pages (403 Bypass · WPScan · Nikto)
     # ================================================================== #
-    def _build_webscan_tab(self):
-        outer = ttk.Frame(self.notebook, padding=6)
-        self.notebook.add(outer, text="8. Web Scan")
-        outer.rowconfigure(0, weight=1)
-        outer.columnconfigure(0, weight=1)
-        inner = ttk.Notebook(outer)
-        inner.grid(row=0, column=0, sticky="nsew")
-        self._build_bypass_subtab(inner)
-        self._build_wpscan_subtab(inner)
-        self._build_nikto_subtab(inner)
-
     # --- 403 bypass ------------------------------------------------------- #
     def _build_bypass_subtab(self, nb):
         tab = ttk.Frame(nb, padding=8)
@@ -6408,7 +6797,7 @@ class GhostReconGUI:
         self._shots_server = None
 
     # ================================================================== #
-    # Active Testing tab (SQLMap · LFImap · Dalfox)
+    # Active testing pages (SQLMap · LFImap · Dalfox)
     # ================================================================== #
     # Parameter names that frequently carry SQL injection.
     SQL_PARAM_HINTS = {
@@ -6470,17 +6859,6 @@ class GhostReconGUI:
         "trunc":  ("-t", "Truncation", False),
         "cmd":    ("-c", "Cmd polyglot", True),
     }
-
-    def _build_active_tab(self):
-        outer = ttk.Frame(self.notebook, padding=6)
-        self.notebook.add(outer, text="9. Active Testing")
-        outer.rowconfigure(0, weight=1)
-        outer.columnconfigure(0, weight=1)
-        inner = ttk.Notebook(outer)
-        inner.grid(row=0, column=0, sticky="nsew")
-        self._build_sqlmap_subtab(inner)
-        self._build_lfimap_subtab(inner)
-        self._build_dalfox_subtab(inner)
 
     def _choose_file(self, var, filetypes, title="Choose a file"):
         path = filedialog.askopenfilename(title=title, filetypes=filetypes)
@@ -6650,7 +7028,7 @@ class GhostReconGUI:
     # ---- SQLMap ---- #
     def _build_sqlmap_subtab(self, nb):
         tab = ttk.Frame(nb, padding=8)
-        nb.add(tab, text="SQLMap")
+        nb.add(tab, text="SQLi · SQLMap")
         tab.columnconfigure(1, weight=1)
         ttk.Label(tab, text="Target URL (include params for GET, e.g. "
                             "https://site/view?id=1):").grid(
@@ -6828,7 +7206,7 @@ class GhostReconGUI:
     # ---- LFImap ---- #
     def _build_lfimap_subtab(self, nb):
         tab = ttk.Frame(nb, padding=8)
-        nb.add(tab, text="LFImap")
+        nb.add(tab, text="LFI · LFImap")
         tab.columnconfigure(1, weight=1)
         ttk.Label(tab, text="Target URL (mark the test point with PWN, e.g. "
                             ".../page.php?file=PWN):").grid(
@@ -7058,7 +7436,7 @@ class GhostReconGUI:
     # ---- Dalfox ---- #
     def _build_dalfox_subtab(self, nb):
         tab = ttk.Frame(nb, padding=8)
-        nb.add(tab, text="Dalfox")
+        nb.add(tab, text="XSS · Dalfox")
         tab.columnconfigure(1, weight=1)
         ttk.Label(tab, text="Target URL (XSS; include params, e.g. "
                             "https://site/search?q=test):").grid(
@@ -7186,7 +7564,7 @@ class GhostReconGUI:
         self.update_status("dalfox done.")
 
     # ================================================================== #
-    # Vuln Scan tab (CORS · CRLF · Open Redirect · SSRF · Secrets · Exposure)
+    # Vulnerability pages (CORS · CRLF · Open Redirect · SSRF · Secrets · Exposure)
     # ================================================================== #
     # Common redirect-sink parameter names, used when a URL carries no params.
     REDIRECT_PARAMS = ["url", "next", "redirect", "redirect_url", "redir", "return",
@@ -7245,20 +7623,6 @@ class GhostReconGUI:
         "yarn.lock": rb'^# (?:yarn lockfile|THIS IS AN AUTOGENERATED FILE)',
     }
 
-    def _build_vulnscan_tab(self):
-        outer = ttk.Frame(self.notebook, padding=6)
-        self.notebook.add(outer, text="10. Vuln Scan")
-        outer.rowconfigure(0, weight=1)
-        outer.columnconfigure(0, weight=1)
-        inner = ttk.Notebook(outer)
-        inner.grid(row=0, column=0, sticky="nsew")
-        self._build_cors_subtab(inner)
-        self._build_crlf_subtab(inner)
-        self._build_openredirect_subtab(inner)
-        self._build_ssrf_subtab(inner)
-        self._build_secrets_subtab(inner)
-        self._build_exposure_subtab(inner)
-
     # ---- shared helpers ---- #
     def _tmp_list(self, lines, suffix=".txt"):
         f = tempfile.NamedTemporaryFile("w", suffix=suffix, delete=False)
@@ -7285,7 +7649,7 @@ class GhostReconGUI:
         nb.add(tab, text=title)
         box = self._mini_targets(
             tab, label,
-            [("Load URLs (stage 3)", lambda: self._fill(box, self.state["urls"])),
+            [("Load found URLs", lambda: self._fill(box, self.state["urls"])),
              ("Load live URLs",
               lambda: self._fill(box, self.state.get("live_urls", [])))])
         return tab, box
@@ -8801,7 +9165,7 @@ class GhostReconGUI:
 
     def _build_fileanalysis_tab(self):
         tab = ttk.Frame(self.notebook, padding=8)
-        self.notebook.add(tab, text="11. File Analysis")
+        self.notebook.add(tab, text="File Analysis")
         tab.columnconfigure(0, weight=1)
 
         top = ttk.Frame(tab)
