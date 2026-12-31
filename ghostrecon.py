@@ -797,7 +797,7 @@ class Advanced(ttk.Frame):
 class GhostReconGUI:
     # Sidebar: (group, pages). Every page a builder adds must be listed once.
     NAV = (
-        ("Project", ("Scope", "Notes", "Checklist", "One-Stop")),
+        ("Project", ("Dashboard", "Scope", "Notes", "Checklist", "One-Stop")),
         ("Recon", ("Subdomains", "Live Hosts", "URLs & Patterns", "Ports", "JS & Secrets",
                    "Takeover", "Vhosts", "API Routes", "Screenshots")),
         ("Discovery", ("Dir Busting", "Parameters", "403 Bypass")),
@@ -806,6 +806,54 @@ class GhostReconGUI:
                              "Nikto")),
         ("Loot", ("Secrets", "Exposure", "File Analysis")),
     )
+    # Extra words the sidebar search knows a page by, besides the text on it
+    NAV_WORDS = {
+        "Dashboard": "home start overview summary progress runs",
+        "Scope": "targets program csv in-scope",
+        "Checklist": "todo progress methodology findings",
+        "One-Stop": "full pipeline everything automatic",
+        "Subdomains": "subfinder subfaster amass crt.sh dns enumeration",
+        "Live Hosts": "httpx alive probe titles",
+        "URLs & Patterns": "gau katana waybackurls gf uro crawl links",
+        "Ports": "naabu nmap services",
+        "JS & Secrets": "javascript jsluice endpoints api keys",
+        "Takeover": "cname dangling dnsx subzy",
+        "Vhosts": "virtual hosts host header",
+        "API Routes": "kiterunner kr assetnote swagger rest",
+        "Screenshots": "gowitness gallery images",
+        "Dir Busting": "dirb ffuf directories files fuzz wordlist brute force",
+        "Parameters": "arjun hidden params",
+        "403 Bypass": "401 forbidden unauthorized",
+        "Nuclei": "templates cve vulnerabilities scanner",
+        "SSRF": "server-side request forgery metadata callback dorks",
+        "CORS": "corsy cross-origin",
+        "CRLF": "crlfuzz header injection response splitting",
+        "Open Redirect": "redirection url",
+        "SQLi · SQLMap": "sql injection database",
+        "LFI · LFImap": "local file inclusion path traversal rfi",
+        "XSS · Dalfox": "cross-site scripting",
+        "WPScan": "wordpress plugins themes",
+        "Nikto": "web server scan",
+        "Secrets": "gitleaks trufflehog git repository credentials",
+        "Exposure": ".env .git backups config sensitive files",
+        "File Analysis": "strings trufflehog binary exe dll archive",
+    }
+    # Dashboard tiles: (state key, label, page it opens)
+    DASH_TILES = (("subdomains", "Subdomains", "Subdomains"),
+                  ("live_hosts", "Live hosts", "Live Hosts"),
+                  ("urls", "URLs", "URLs & Patterns"),
+                  ("file_urls", "File URLs", "URLs & Patterns"),
+                  ("dirs", "Directories", "Dir Busting"),
+                  ("js_endpoints", "JS endpoints", "JS & Secrets"),
+                  ("nuclei", "Nuclei hits", "Nuclei"))
+    # Pages that can take their target from a file, which then wins over the URL
+    RUN_FILES = {"SQLi · SQLMap": ("sqlmap_reqfile", "sqlmap_bulk"),
+                 "LFI · LFImap": ("lfi_reqfile", "lfi_urlfile"),
+                 "XSS · Dalfox": ("dalfox_file",), "Secrets": ("secrets_path",)}
+    # Buttons that share a page with its main scan
+    RUN_NAMES = {"run_ssrf_payloads": "upload payloads", "run_fa_strings": "strings",
+                 "run_fa_trufflehog": "trufflehog", "run_fa_extract": "extract archives",
+                 "download_kite_wordlists": "wordlist download"}
 
     def __init__(self, master):
         self.master = master
@@ -836,6 +884,8 @@ class GhostReconGUI:
             "file_urls": [],           # stage-3 URLs pointing at docs/backups/etc.
             "dirs": [],                # merged dirb + ffuf findings
         }
+        self._runs = []                # this session's scans, for the Dashboard
+        self._found_from = {}          # state key -> what the run that set it scanned
 
         # Global request options (Burp proxy, headers, cookie, rate) shared by
         # every tool. Loaded from disk so they persist across runs.
@@ -1214,12 +1264,21 @@ class GhostReconGUI:
         body.columnconfigure(1, weight=1)
         side = ttk.Frame(body)
         side.grid(row=0, column=0, rowspan=2, sticky="ns", padx=(0, 8))
-        side.rowconfigure(0, weight=1)
+        side.rowconfigure(1, weight=1)
+        self.nav_search = tk.StringVar()
+        self.nav_box = ttk.Entry(side, textvariable=self.nav_search)
+        self.nav_box.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 6))
+        hint = ttk.Label(self.nav_box, text="Find a page (Ctrl+K)", style="Hint.TLabel",
+                         cursor="xterm")
+        hint.bind("<Button-1>", lambda e: self.nav_box.focus_set())
+        self._nav_hint = hint
+        self.nav_box.bind("<Return>", self._nav_open_first)
+        self.nav_box.bind("<Escape>", lambda e: self.nav_search.set(""))
         self.nav = ttk.Treeview(side, show="tree", selectmode="browse", style="Nav.Treeview")
         self.nav.column("#0", width=185, stretch=False)
-        self.nav.grid(row=0, column=0, sticky="ns")
+        self.nav.grid(row=1, column=0, sticky="ns")
         sb = ttk.Scrollbar(side, command=self.nav.yview)
-        sb.grid(row=0, column=1, sticky="ns")
+        sb.grid(row=1, column=1, sticky="ns")
         self.nav["yscrollcommand"] = sb.set
         self.nav.tag_configure("group", font=("Helvetica", 10, "bold"))
         self.nav.bind("<<TreeviewSelect>>", self._on_nav)
@@ -1230,7 +1289,7 @@ class GhostReconGUI:
         self.notebook.grid(row=1, column=1, sticky="nsew")
 
         self.outputs = {}  # page key -> output Text widget
-        for build in (self._build_scope_tab, self._build_notes_tab,
+        for build in (self._build_dashboard, self._build_scope_tab, self._build_notes_tab,
                       self._build_checklist_page, self._build_oneshot_tab,
                       self._build_subdomain_tab, self._build_livehost_tab,
                       self._build_url_tab, self._build_port_tab, self._build_vuln_tab,
@@ -1251,7 +1310,13 @@ class GhostReconGUI:
                             tags=("group",))
             for name in pages:
                 self.nav.insert(f"group:{group}", tk.END, iid=name, text=name)
-        self.notebook.select("Scope")
+        self.nav_search.trace_add("write", self._nav_filter)
+        self._nav_filter()
+        self.master.bind_all("<Control-k>", self._nav_focus)
+        # text boxes bind Ctrl+K to "delete to end of line", so replace that too
+        for cls in ("Text", "TEntry", "TCombobox", "TSpinbox"):
+            self.master.bind_class(cls, "<Control-k>", self._nav_focus)
+        self.notebook.select("Dashboard")
 
         # Bottom control/status bar
         bottom = ttk.Frame(self.master, padding=(8, 4))
@@ -1282,13 +1347,272 @@ class GhostReconGUI:
 
     def _on_page(self, name):
         """Page changed, by click or by code: keep sidebar and title in step."""
+        if self.nav_search.get():
+            self.nav_search.set("")         # bring the full list back
         group = next(g for g, pages in self.NAV if name in pages)
         self.page_title.config(text=f"{group}  ›  {name}")
         if self.nav.selection() != (name,):
             self.nav.selection_set(name)
+        if name == self.nav.get_children(f"group:{group}")[0]:
+            self.nav.see(f"group:{group}")  # keep the heading in view too
         self.nav.see(name)
         if name == "Checklist":
             self._cl_on_show()
+        elif name == "Dashboard":
+            self._dash_refresh()
+
+    # --- Sidebar search --------------------------------------------------- #
+    def _nav_focus(self, event=None):
+        """Ctrl+K: jump to the search box (not from a dialog)."""
+        try:
+            if event and event.widget.winfo_toplevel() is not self.master:
+                return None
+        except AttributeError:      # a combobox's popup list, known only by name
+            return None
+        self.nav_box.focus_set()
+        self.nav_box.select_range(0, tk.END)
+        return "break"
+
+    def _nav_find(self, query):
+        """Pages matching every word of `query`, best first: by name, then by
+        NAV_WORDS, then by the text of the labels and buttons on the page."""
+        if not hasattr(self, "_nav_text"):
+            def texts(widget):
+                for child in widget.winfo_children():
+                    if "text" in child.keys():
+                        yield str(child.cget("text"))
+                    yield from texts(child)
+            self._nav_text = {name: " ".join(texts(frame)).lower()
+                              for name, frame in self.notebook._pages.items()}
+        words = query.lower().split()
+
+        def has(text, word):        # at the start of a word: "api" but not "rapid"
+            return re.search(r"(?<![a-z0-9])" + re.escape(word), text)
+        hits = []
+        for _group, pages in self.NAV:
+            for name in pages:
+                low = name.lower()
+                known = f"{low} {self.NAV_WORDS.get(name, '')}"
+                if all(w in low for w in words):
+                    rank = 0 if low.startswith(words[0]) else 1
+                elif all(has(known, w) for w in words):
+                    rank = 2
+                elif all(has(f"{known} {self._nav_text[name]}", w) for w in words):
+                    rank = 4 if name == "One-Stop" else 3   # it names every tool
+                else:
+                    continue
+                hits.append((rank, name))
+        return [name for _rank, name in sorted(hits, key=lambda h: h[0])]
+
+    def _nav_filter(self, *_):
+        """Show the matching pages as a flat list, or the groups if not searching."""
+        nav, query = self.nav, self.nav_search.get().strip()
+        if self.nav_search.get():
+            self._nav_hint.place_forget()
+        else:
+            self._nav_hint.place(x=4, rely=0.5, anchor="w")
+        if nav.exists("none"):
+            nav.delete("none")
+        for i, (group, pages) in enumerate(self.NAV):
+            nav.move(f"group:{group}", "", i)
+            for j, name in enumerate(pages):
+                nav.move(name, f"group:{group}", j)
+        if not query:
+            return
+        nav.detach(*nav.get_children())
+        hits = self._nav_find(query)
+        for i, name in enumerate(hits):
+            nav.move(name, "", i)
+        if not hits:
+            nav.insert("", tk.END, iid="none", text="No page matches")
+        nav.yview_moveto(0)
+
+    def _nav_open_first(self, _event=None):
+        query = self.nav_search.get().strip()
+        hits = self._nav_find(query) if query else []
+        if hits:
+            self.nav_search.set("")
+            self._select_tab(hits[0])
+            self.nav.focus_set()
+        return "break"
+
+    # --- Page: Dashboard -------------------------------------------------- #
+    def _build_dashboard(self):
+        tab = ttk.Frame(self.notebook, padding=10)
+        self.notebook.add(tab, text="Dashboard")
+        tab.columnconfigure(0, weight=1)
+        tab.rowconfigure(4, weight=1)
+        tab.rowconfigure(6, weight=1)
+
+        top = ttk.Frame(tab)
+        top.grid(row=0, column=0, sticky="ew")
+        top.columnconfigure(1, weight=1)
+        self.dash_info = {}
+        for i, name in enumerate(("Target", "Scope", "Results")):
+            ttk.Label(top, text=f"{name}:").grid(row=i, column=0, sticky="w", pady=1)
+            self.dash_info[name] = ttk.Label(top)
+            self.dash_info[name].grid(row=i, column=1, sticky="w", padx=8)
+        self.dash_open = ttk.Button(top, text="Open results folder",
+                                    command=self._dash_open_results)
+        self.dash_open.grid(row=0, column=2, rowspan=3, sticky="e")
+
+        ttk.Label(tab, text="Found this session", font=("Helvetica", 11, "bold")
+                  ).grid(row=1, column=0, sticky="w", pady=(12, 4))
+        tiles = ttk.Frame(tab)
+        tiles.grid(row=2, column=0, sticky="ew")
+        self.dash_tiles = {}
+        for i, (key, _label, page) in enumerate(self.DASH_TILES):
+            tiles.columnconfigure(i, weight=1, uniform="tile")
+            btn = ttk.Button(tiles, style="Tile.TButton", width=1,
+                             command=lambda p=page: self._select_tab(p))
+            btn.grid(row=0, column=i, sticky="ew", padx=(0 if i == 0 else 6, 0))
+            self.dash_tiles[key] = btn
+
+        def table(row, columns, on_open):
+            wrap = ttk.Frame(tab)
+            wrap.grid(row=row, column=0, sticky="nsew")
+            wrap.rowconfigure(0, weight=1)
+            wrap.columnconfigure(0, weight=1)
+            tree = ttk.Treeview(wrap, columns=[c[0] for c in columns], show="headings",
+                                height=4, selectmode="browse")
+            for name, width, stretch in columns:
+                tree.heading(name, text=name, anchor="w")
+                tree.column(name, width=width, stretch=stretch, anchor="w")
+            tree.grid(row=0, column=0, sticky="nsew")
+            bar = ttk.Scrollbar(wrap, command=tree.yview)
+            bar.grid(row=0, column=1, sticky="ns")
+            tree["yscrollcommand"] = bar.set
+
+            def opened(event):
+                row_id = (tree.identify_row(event.y) if event.type == tk.EventType.ButtonPress
+                          else tree.focus())
+                if row_id:
+                    on_open(row_id)
+            tree.bind("<Double-1>", opened)
+            tree.bind("<Return>", opened)
+            return tree
+
+        self.dash_runs_label = ttk.Label(tab, font=("Helvetica", 11, "bold"))
+        self.dash_runs_label.grid(row=3, column=0, sticky="w", pady=(12, 4))
+        self.dash_runs = table(4, (("Started", 70, False), ("Page", 210, False),
+                                   ("Input", 220, True), ("Took", 80, False),
+                                   ("Result", 130, True)),
+                               lambda rid: self._select_tab(self._runs[int(rid)]["page"]))
+        self.dash_cl_label = ttk.Label(tab, font=("Helvetica", 11, "bold"))
+        self.dash_cl_label.grid(row=5, column=0, sticky="w", pady=(12, 4))
+        self.dash_cl = table(6, (("Target", 220, True), ("Handled", 110, False),
+                                 ("Done", 60, False), ("Findings", 75, False),
+                                 ("N/A", 50, False), ("Updated", 150, False)),
+                             self._dash_open_checklist)
+        self._dash_job = None
+
+    def _dash_refresh(self):
+        """Redraw the Dashboard. Repeats while a scan runs and it is on screen."""
+        if self._dash_job:
+            self.master.after_cancel(self._dash_job)
+            self._dash_job = None
+        if self.notebook.select() != "Dashboard":
+            return
+        self._note_found()
+        outdir = self.state["outdir"]
+        self.dash_info["Target"].config(text=self.state["target"] or "none yet")
+        self.dash_info["Scope"].config(text=self.scope_label.cget("text"))
+        self.dash_info["Results"].config(
+            text=os.path.relpath(outdir, os.path.dirname(os.path.abspath(__file__)))
+            if outdir else "none yet")
+        self.dash_open.config(state=tk.NORMAL if outdir else tk.DISABLED)
+        for key, label, _page in self.DASH_TILES:
+            n, source = len(self.state.get(key) or []), self._found_from.get(key, "")
+            source = source.replace(" more", "")
+            if len(source) > 14:
+                source = source[:13] + "…"
+            self.dash_tiles[key].config(     # no source: no run has filled it yet
+                text=f"{n if key in self._found_from else '–'}\n{label}\n{source}")
+
+        def fill(tree, rows):
+            selected = tree.selection()
+            tree.delete(*tree.get_children())
+            for iid, values in rows:
+                tree.insert("", tk.END, iid=iid, values=values)
+            tree.selection_set([i for i in selected if tree.exists(i)])
+
+        def took(secs):
+            return f"{secs:.0f} s" if secs < 120 else f"{secs / 60:.0f} min"
+        self.dash_runs_label.config(text="Runs this session" if self._runs else
+                                    "Runs this session: none yet. Start with One-Stop, "
+                                    "or pick a page on the left.")
+        fill(self.dash_runs, [
+            (i, (run["at"], run["name"], run["input"],
+                 took((run["end"] or time.time()) - run["start"]), run["result"]))
+            for i, run in reversed(list(enumerate(self._runs)))])
+
+        by = {}     # target -> [counts per status, last update], newest first
+        known = self._cl_info if self.checklist else {}
+        for target, cid, status, updated in self._cl_db().execute(
+                "SELECT target, check_id, status, updated FROM checklist "
+                "WHERE status != '' ORDER BY updated DESC"):
+            if cid in known:
+                counts = by.setdefault(target, [{}, updated])[0]
+                counts[status] = counts.get(status, 0) + 1
+        self.dash_cl_label.config(text="Checklist progress" if by else
+                                  "Checklist progress: nothing marked yet.")
+        fill(self.dash_cl, [
+            (target, (target, f"{sum(c.values())} of {len(known)}", c.get("done", 0),
+                      c.get("finding", 0), c.get("n/a", 0), updated[:16].replace("T", " ")))
+            for target, (c, updated) in by.items()])
+        if self.running:
+            self._dash_job = self.master.after(2000, self._dash_refresh)
+
+    def _dash_open_results(self):
+        outdir = self.state["outdir"]
+        if outdir and os.path.isdir(outdir):
+            subprocess.Popen(["xdg-open", outdir], stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL)
+
+    def _dash_open_checklist(self, target):
+        self.cl_target.set(target)
+        self._cl_switch_target()
+        self._select_tab("Checklist")
+
+    def _run_input(self):
+        """What the visible page is about to scan, for the Dashboard's run list."""
+        page = self.notebook.select()
+        if page == "File Analysis":
+            return f"{len(self._fa_targets())} file(s)"
+        for attr in self.RUN_FILES.get(page, ()):
+            if getattr(self, attr).get().strip():
+                return os.path.basename(getattr(self, attr).get().strip().rstrip("/"))
+        for widget in self._find_inputs(self.notebook.page()):
+            text = widget.get("1.0", tk.END) if isinstance(widget, tk.Text) else widget.get()
+            lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+            if lines:
+                return lines[0] + (f" +{len(lines) - 1} more" if len(lines) > 1 else "")
+        return ""
+
+    def _run_started(self, target_fn):
+        page, extra = self.notebook.select(), self.RUN_NAMES.get(target_fn.__name__)
+        self._runs.append({
+            "page": page, "name": f"{page}: {extra}" if extra else page,
+            "input": self._run_input(), "at": time.strftime("%H:%M"),
+            "start": time.time(), "end": None, "result": "Running…", "error": None,
+            "before": {key: self.state.get(key) for key, _l, _p in self.DASH_TILES}})
+
+    def _note_found(self):
+        """Credit results that changed since the latest run began to that run:
+        they outlive a change of target, so a bare count could mislead."""
+        if self._runs and self._runs[-1]["before"]:
+            run = self._runs[-1]
+            for key, old in run["before"].items():
+                if self.state.get(key) is not old:
+                    self._found_from[key] = run["input"]
+
+    def _run_finished(self):
+        self._note_found()
+        run = self._runs[-1]
+        run.update(end=time.time(), before=None, result=(
+            f"Error: {run['error']}" if run["error"] else
+            "Stopped" if self.stop_requested else "Finished"))
+        self._dash_refresh()
 
     def _make_output(self, parent):
         frame = ttk.Frame(parent)
@@ -2942,6 +3266,13 @@ class GhostReconGUI:
         self.style.map("Advanced.TButton", background=[("active", t["tab_bg"])],
                        foreground=[("active", t["tab_fg"])])
 
+        self.style.configure("Tile.TButton", background=t["tab_bg"], foreground=t["fg"],
+                             font=("Helvetica", 10, "bold"), justify="center",
+                             anchor="center", padding=(2, 6))
+        self.style.map("Tile.TButton", background=[("active", t["accent"])],
+                       foreground=[("active", "#ffffff")])
+        self.style.configure("Hint.TLabel", background=t["text_bg"], foreground="#888888")
+
         # Entry / Combobox: make field + typed text readable in both themes
         self.style.configure("TEntry", fieldbackground=t["text_bg"],
                              foreground=t["entry_fg"], insertcolor=t["entry_fg"])
@@ -3090,6 +3421,7 @@ class GhostReconGUI:
                 b.config(state=tk.NORMAL)
             self.stop_button.config(state=tk.DISABLED)
             self.progress.stop()
+            self._run_finished()
         self.master.after(0, _do)
 
     def stop_scan(self):
@@ -3108,6 +3440,7 @@ class GhostReconGUI:
         advanced = getattr(self.notebook.page(), "_gr_advanced", None)
         if advanced:
             advanced.show(False)        # leave the room to the results
+        self._run_started(target_fn)
         self._begin_run(output_widget)
         t = threading.Thread(target=self._wrap, args=(target_fn, args), daemon=True)
         t.start()
@@ -3116,6 +3449,7 @@ class GhostReconGUI:
         try:
             fn(*args)
         except Exception as e:
+            self._runs[-1]["error"] = str(e)
             self.append(self.active_output, f"\n[!] Error: {e}\n")
             self.update_status(f"Error: {e}")
         finally:
@@ -4998,6 +5332,7 @@ class GhostReconGUI:
             self.append(w, f"[*] OAST: {' '.join(oob)}\n")
         self.update_status(f"Running nuclei on {len(targets)} targets ...")
         self.run_stream(self.augment(cmd, "nuclei"), w)
+        self.state["nuclei"] = list(self._read_lines(out))
         self.append(w, f"\n[+] Saved to {out}\n")
         self.update_status(f"nuclei done -> {out}")
 
