@@ -4666,6 +4666,7 @@ class GhostReconGUI:
                        f"cap: {lim}/stage   stages: {len(enabled)}\n")
         self.append(w, f"  results dir: {self.state['outdir']}\n")
         self.append(w, "=" * 70 + "\n")
+        self._oneshot_drop_others(bare, apex, w)
 
         # Funnel every stage runner's output into this one log; the real recon
         # tabs are left untouched. Restored in `finally`.
@@ -4707,6 +4708,32 @@ class GhostReconGUI:
         self.append(w, f"  results dir: {self.state['outdir']}\n")
         self.update_status(f"One-Stop finished — {len(done)} ran, "
                            f"{len(failed)} errored. Results in {self.state['outdir']}")
+
+    def _oneshot_drop_others(self, bare, apex, w):
+        """Forget earlier results that don't belong to this target. Stages feed
+        on each other through self.state, so when one is off, fails or finds
+        nothing, the next would otherwise scan the previous target's hosts."""
+        def ours(item):
+            try:
+                host = (urlsplit(item if "://" in item else f"//{item}").hostname or "")
+            except ValueError:
+                return False
+            return host == bare or bool(apex) and (host == apex or host.endswith(f".{apex}"))
+        dropped = 0
+        for key in ("subdomains", "live_hosts", "live_urls", "urls", "file_urls", "dirs"):
+            old = self.state.get(key) or []
+            kept = [item for item in old if ours(item)]
+            if len(kept) == len(old):
+                continue
+            dropped += len(old) - len(kept)
+            self.state[key] = kept
+            if self._runs and self._runs[-1]["before"]:     # not a find of this run
+                self._runs[-1]["before"][key] = kept
+            if not kept:
+                self._found_from.pop(key, None)
+        if dropped:
+            self.append(w, f"[*] Ignoring {dropped} earlier result(s) that aren't "
+                           f"under {apex or bare}.\n")
 
     def _oneshot_dispatch(self, key, ctx):
         """Prepare inputs from shared state and invoke the matching stage runner.
