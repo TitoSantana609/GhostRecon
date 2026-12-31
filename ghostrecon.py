@@ -735,12 +735,13 @@ class PageHost(ttk.Frame):
 
 class Advanced(ttk.Frame):
     """Foldable section for a page's less-used options, closed by default. Put
-    the widgets in `.body` and `track()` their variables: the heading then says
-    how many settings differ from their defaults, so a hidden one can't go
-    unnoticed."""
+    the widgets in `.body` and `track()` them: the heading then says how many
+    settings differ from their defaults, so a hidden one can't go unnoticed.
+    One per page; _launch folds it when a scan starts."""
 
     def __init__(self, parent):
         super().__init__(parent)
+        parent._gr_advanced = self
         self.columnconfigure(0, weight=1)
         self._tracked = []          # (variables, effective value getter, default)
         self.is_open = False
@@ -751,12 +752,19 @@ class Advanced(ttk.Frame):
         self.body.grid_remove()
         self._refresh()
 
-    def track(self, *variables, value=None):
-        """Count `variables` as one setting whose current value is the default.
-        `value` returns what the setting really does, for when a change to one
-        of the variables may have no effect."""
-        value = value or (lambda: tuple(v.get() for v in variables))
-        self._tracked.append((variables, value, value()))
+    def track(self, *items, value=None):
+        """Count `items` (variables, or Entry/Combobox widgets) as one setting
+        whose current value is the default. `value` returns what the setting
+        really does, for when a change to one of the items may have no effect."""
+        variables = []
+        for item in items:
+            if not isinstance(item, tk.Variable):
+                var = tk.StringVar(value=item.get())
+                item.configure(textvariable=var)
+                item = var
+            variables.append(item)
+        value = value or (lambda: [str(v.get()).strip() for v in variables])
+        self._tracked.append((variables, value, value()))   # also keeps them alive
         for v in variables:
             v.trace_add("write", self._refresh)
 
@@ -1286,7 +1294,8 @@ class GhostReconGUI:
         frame = ttk.Frame(parent)
         frame.grid(row=10, column=0, columnspan=4, sticky="nsew", padx=5, pady=5)
         parent.grid_rowconfigure(10, weight=1)
-        parent.grid_columnconfigure(0, weight=1)
+        if not parent.grid_columnconfigure(1)["weight"]:    # label + field pages
+            parent.grid_columnconfigure(0, weight=1)        # stretch the field only
         frame.rowconfigure(0, weight=1)
         frame.columnconfigure(0, weight=1)
 
@@ -1558,7 +1567,7 @@ class GhostReconGUI:
         ctl = ttk.Frame(tab)
         ctl.grid(row=0, column=0, sticky="ew")
         ttk.Label(ctl, text="Target:").pack(side="left")
-        self.cl_target = ttk.Combobox(ctl, width=30, postcommand=self._cl_fill_targets)
+        self.cl_target = ttk.Combobox(ctl, width=24, postcommand=self._cl_fill_targets)
         self.cl_target.pack(side="left", padx=4)
         for ev in ("<<ComboboxSelected>>", "<Return>", "<FocusOut>"):
             self.cl_target.bind(ev, lambda e: self._cl_switch_target())
@@ -1577,7 +1586,8 @@ class GhostReconGUI:
         ttk.Label(ctl, text="  Search:").pack(side="left")
         self.cl_search = tk.StringVar()
         self.cl_search.trace_add("write", lambda *a: self._cl_rebuild())
-        ttk.Entry(ctl, textvariable=self.cl_search, width=20).pack(side="left", padx=4)
+        ttk.Entry(ctl, textvariable=self.cl_search, width=20).pack(
+            side="left", padx=4, fill="x", expand=True)
 
         self.cl_progress = ttk.Label(tab, text="")
         self.cl_progress.grid(row=1, column=0, sticky="w", pady=6)
@@ -2324,10 +2334,7 @@ class GhostReconGUI:
         self.notebook.add(tab, text="One-Stop")
         tab.columnconfigure(1, weight=1)
 
-        ttk.Label(tab, text="One-Stop Recon — give one URL, run the whole pipeline",
-                  font=("Helvetica", 13, "bold")).grid(
-                      row=0, column=0, columnspan=3, sticky="w", pady=(0, 2))
-        ttk.Label(tab, foreground=THEMES[self.theme_name]["tab_fg"], wraplength=900,
+        ttk.Label(tab, foreground="#888", wraplength=720,
                   text=("Chains every recon stage from a single target and streams all "
                         "output here. Results also land in results/<target>/. SQLMap, "
                         "LFImap and Dalfox are intentionally excluded — they need "
@@ -2337,12 +2344,8 @@ class GhostReconGUI:
         ttk.Label(tab, text="Target URL / domain:").grid(row=2, column=0, sticky="w", padx=5)
         self.os_target = ttk.Entry(tab, width=55)
         self.os_target._gr_input = True
-        self.os_target.grid(row=2, column=1, sticky="ew", padx=5, pady=4)
+        self.os_target.grid(row=2, column=1, columnspan=2, sticky="ew", padx=5, pady=4)
         self.os_target.bind("<Return>", lambda e: self.start_oneshot())
-        self.os_run_btn = ttk.Button(tab, text="▶ Run Full Pipeline",
-                                     command=self.start_oneshot)
-        self.os_run_btn.grid(row=2, column=2, padx=5)
-        self.run_buttons.append(self.os_run_btn)
 
         # Stage selection grid
         box = ttk.LabelFrame(tab, text="Stages to run", padding=8)
@@ -2371,15 +2374,30 @@ class GhostReconGUI:
         self.os_maxhosts = tk.IntVar(value=10)
         ttk.Spinbox(ctl, from_=1, to=500, width=5, textvariable=self.os_maxhosts
                     ).pack(side="left", padx=4)
-        ttk.Checkbutton(ctl, text="Also run amass (slow; opt-in)",
-                        variable=self._amass_var()).pack(side="left", padx=(16, 0))
-        ttk.Checkbutton(ctl, text="Recurse into subdomains (settings on Subdomains page)",
-                        variable=self._recurse_vars()[0]).pack(side="left", padx=(16, 0))
 
-        extrow = ttk.Frame(tab)
-        extrow.grid(row=5, column=0, columnspan=3, sticky="w", padx=4, pady=(0, 4))
+        # These settings are shared with the Subdomains and Dir Busting pages
+        self.os_adv = Advanced(tab)
+        self.os_adv.grid(row=5, column=0, columnspan=3, sticky="ew", padx=4)
+        subs = ttk.Frame(self.os_adv.body)
+        subs.grid(row=0, column=0, sticky="w", pady=2)
+        ttk.Checkbutton(subs, text="Also run amass (slow; opt-in)",
+                        variable=self._amass_var()).pack(side="left", padx=(0, 16))
+        ttk.Checkbutton(subs, text="Recurse into subdomains (settings on Subdomains page)",
+                        variable=self._recurse_vars()[0]).pack(side="left")
+        extrow = ttk.Frame(self.os_adv.body)
+        extrow.grid(row=1, column=0, sticky="w", pady=2)
         ttk.Label(extrow, text="Dir busting extensions:").pack(side="left", padx=(0, 4))
-        self._ext_widgets(extrow, hint="e.g. .aspx,.html — shared with the Dir Busting page")
+        self._ext_widgets(extrow, hint="e.g. .aspx,.html")
+        self.os_adv.track(self._amass_var())
+        self.os_adv.track(self._recurse_vars()[0])
+        self.os_adv.track(self.db_extensions, self.db_ext_bare, value=lambda:
+                          self.db_extensions.get().strip()
+                          and (self.db_extensions.get().strip(), self.db_ext_bare.get()))
+
+        self.os_run_btn = ttk.Button(tab, text="▶ Run Full Pipeline",
+                                     command=self.start_oneshot)
+        self.os_run_btn.grid(row=6, column=0, columnspan=3, sticky="w", padx=4, pady=4)
+        self.run_buttons.append(self.os_run_btn)
 
         self.ro_output = self._make_output(tab)
 
@@ -2399,30 +2417,33 @@ class GhostReconGUI:
         self.domain_entry.bind("<Return>", lambda e: self.start_subdomain_recon())
         tab.columnconfigure(1, weight=1)
 
-        btn = ttk.Button(tab, text="Enumerate (subfinder, subfaster, crt.sh, OTX, VT, Shodan)",
-                         command=self.start_subdomain_recon)
-        btn.grid(row=0, column=2, padx=5, pady=5)
-        self.run_buttons.append(btn)
-
+        rec_on, rec_depth, rec_max = self._recurse_vars()
+        ttk.Checkbutton(tab, text="Recurse: also enumerate found subdomains as roots "
+                                  "(finds app.dev.example.com)",
+                        variable=rec_on).grid(row=1, column=0, columnspan=3,
+                                              sticky="w", padx=5)
         ttk.Checkbutton(tab, text="Also run amass (opt-in: takes several minutes and "
                                   "mostly overlaps subfinder)",
                         variable=self._amass_var()
-                        ).grid(row=1, column=0, columnspan=3, sticky="w", padx=5)
+                        ).grid(row=2, column=0, columnspan=3, sticky="w", padx=5)
 
-        rec_on, rec_depth, rec_max = self._recurse_vars()
-        rec = ttk.Frame(tab)
-        rec.grid(row=2, column=0, columnspan=3, sticky="w", padx=5, pady=(2, 0))
-        ttk.Checkbutton(rec, text="Recurse: also enumerate found subdomains as roots "
-                                  "(finds app.dev.example.com)",
-                        variable=rec_on).pack(side="left")
-        ttk.Label(rec, text="   Depth:").pack(side="left")
-        ttk.Spinbox(rec, from_=1, to=3, width=3, textvariable=rec_depth
-                    ).pack(side="left", padx=4)
-        ttk.Label(rec, text="Max subdomains per round:").pack(side="left")
-        ttk.Spinbox(rec, from_=1, to=500, width=5, textvariable=rec_max
-                    ).pack(side="left", padx=4)
+        self.sub_adv = Advanced(tab)
+        self.sub_adv.grid(row=3, column=0, columnspan=3, sticky="ew", padx=5)
+        rec = ttk.Frame(self.sub_adv.body)
+        rec.grid(row=0, column=0, sticky="w", pady=2)
+        for label, var, high in (("Recursion depth:", rec_depth, 3),
+                                 ("Max subdomains per round:", rec_max, 500)):
+            ttk.Label(rec, text=label).pack(side="left")
+            ttk.Spinbox(rec, from_=1, to=high, width=5, textvariable=var
+                        ).pack(side="left", padx=(4, 12))
+            self.sub_adv.track(var)
         ttk.Label(rec, text="(~10 s each with subfinder)", foreground="#888"
                   ).pack(side="left")
+
+        btn = ttk.Button(tab, text="Enumerate (subfinder, subfaster, crt.sh, OTX, VT, Shodan)",
+                         command=self.start_subdomain_recon)
+        btn.grid(row=4, column=0, columnspan=3, sticky="w", padx=5, pady=5)
+        self.run_buttons.append(btn)
 
         self.outputs["sub"] = self._make_output(tab)
 
@@ -2453,13 +2474,13 @@ class GhostReconGUI:
         return exts
 
     def _amass_var(self):
-        """Shared opt-in toggle for amass (Subdomains tab + One-Stop). Off by default."""
+        """Shared opt-in toggle for amass (Subdomains page + One-Stop). Off by default."""
         if not hasattr(self, "use_amass"):
             self.use_amass = tk.BooleanVar(value=False)
         return self.use_amass
 
     def _recurse_vars(self):
-        """Shared recursive-enumeration settings (Subdomains tab + One-Stop):
+        """Shared recursive-enumeration settings (Subdomains page + One-Stop):
         (enabled, depth, max subdomains enumerated per round)."""
         if not hasattr(self, "sub_recurse"):
             self.sub_recurse = tk.BooleanVar(value=True)
@@ -2472,7 +2493,7 @@ class GhostReconGUI:
         tab = ttk.Frame(self.notebook, padding=10)
         self.notebook.add(tab, text="Live Hosts")
 
-        ttk.Label(tab, text="Hosts (one per line, or use previous stage):"
+        ttk.Label(tab, text="Hosts (one per line, or load found subdomains):"
                   ).grid(row=0, column=0, columnspan=3, sticky="w", padx=5, pady=(5, 0))
         self.hosts_input = tk.Text(tab, height=5, wrap=tk.NONE, font=("Courier New", 10))
         self.hosts_input._gr_input = True
@@ -2484,7 +2505,7 @@ class GhostReconGUI:
                    ).grid(row=2, column=0, sticky="w", padx=5)
         btn = ttk.Button(tab, text="Probe with httpx",
                          command=self.start_httpx)
-        btn.grid(row=2, column=2, sticky="e", padx=5)
+        btn.grid(row=3, column=0, sticky="w", padx=5, pady=5)
         self.run_buttons.append(btn)
 
         self.outputs["live"] = self._make_output(tab)
@@ -2526,7 +2547,7 @@ class GhostReconGUI:
 
         btn = ttk.Button(tab, text="Discover URLs + filter",
                          command=self.start_url_recon)
-        btn.grid(row=0, column=2, padx=5, pady=5)
+        btn.grid(row=4, column=0, columnspan=3, sticky="w", padx=5, pady=5)
         self.run_buttons.append(btn)
 
         self.outputs["url"] = self._make_output(tab)
@@ -2543,13 +2564,14 @@ class GhostReconGUI:
         tab.columnconfigure(1, weight=1)
 
         self.scanner_choice = tk.StringVar(value="naabu")
-        ttk.Radiobutton(tab, text="naabu (fast)", variable=self.scanner_choice,
-                        value="naabu").grid(row=1, column=0, sticky="w", padx=5)
-        ttk.Radiobutton(tab, text="nmap (-sV)", variable=self.scanner_choice,
-                        value="nmap").grid(row=1, column=1, sticky="w", padx=5)
+        opt = ttk.Frame(tab)
+        opt.grid(row=1, column=0, columnspan=3, sticky="w", padx=5)
+        for text, value in (("naabu (fast)", "naabu"), ("nmap (-sV)", "nmap")):
+            ttk.Radiobutton(opt, text=text, variable=self.scanner_choice,
+                            value=value).pack(side="left", padx=(0, 12))
 
         btn = ttk.Button(tab, text="Scan ports", command=self.start_port_scan)
-        btn.grid(row=0, column=2, padx=5, pady=5)
+        btn.grid(row=2, column=0, columnspan=3, sticky="w", padx=5, pady=5)
         self.run_buttons.append(btn)
 
         self.outputs["port"] = self._make_output(tab)
@@ -2570,16 +2592,18 @@ class GhostReconGUI:
                    command=lambda: self._load_into(self.vuln_input, "live_hosts")
                    ).grid(row=2, column=0, sticky="w", padx=5)
 
-        ttk.Label(tab, text="Severity:").grid(row=2, column=1, sticky="e")
+        opt = ttk.Frame(tab)
+        opt.grid(row=3, column=0, sticky="w", padx=5, pady=(5, 0))
+        ttk.Label(opt, text="Severity:").pack(side="left")
         self.severity = ttk.Combobox(
-            tab, width=22, state="readonly",
+            opt, width=22, state="readonly",
             values=["", "low,medium,high,critical", "medium,high,critical",
                     "high,critical", "critical"])
         self.severity.set("medium,high,critical")
-        self.severity.grid(row=2, column=2, sticky="w", padx=5)
+        self.severity.pack(side="left", padx=5)
 
         btn = ttk.Button(tab, text="Scan with nuclei", command=self.start_nuclei)
-        btn.grid(row=3, column=2, sticky="e", padx=5, pady=5)
+        btn.grid(row=4, column=0, sticky="w", padx=5, pady=5)
         self.run_buttons.append(btn)
 
         self.outputs["vuln"] = self._make_output(tab)
@@ -2959,7 +2983,7 @@ class GhostReconGUI:
         extra_inputs = [getattr(self, a, None) for a in (
             "hosts_input", "vuln_input", "dirbust_input", "live_feed",
             "js_input", "takeover_input", "params_input", "bypass_input",
-            "nikto_input", "api_input", "notes_text", "shots_input")]
+            "nikto_input", "api_input", "notes_text", "shots_input", "ro_output")]
         if hasattr(self, "notebook"):
             extra_inputs += [wdg for wdg in self._find_inputs(self.notebook)
                              if isinstance(wdg, tk.Text)]
@@ -3081,6 +3105,9 @@ class GhostReconGUI:
         if self.running:
             messagebox.showinfo("Busy", "A scan is already running. Stop it first.")
             return
+        advanced = getattr(self.notebook.page(), "_gr_advanced", None)
+        if advanced:
+            advanced.show(False)        # leave the room to the results
         self._begin_run(output_widget)
         t = threading.Thread(target=self._wrap, args=(target_fn, args), daemon=True)
         t.start()
@@ -4268,6 +4295,7 @@ class GhostReconGUI:
             try:
                 self._parse_extensions(self.db_extensions.get())
             except ValueError as e:
+                self.os_adv.show()
                 messagebox.showwarning("Extensions", f"Invalid dir busting extension: {e}\n"
                                        "Use a comma-separated list like .aspx,.html")
                 return
@@ -5028,7 +5056,6 @@ class GhostReconGUI:
             return
 
         self.dirbust_tree.delete(*self.dirbust_tree.get_children())
-        self.db_adv.show(False)     # leave the room to the results
         self._launch(self.run_dirbust, self.outputs["dir"], (targets, cfg))
 
     def _dirbust_fspec(self):
@@ -5570,29 +5597,34 @@ class GhostReconGUI:
         ttk.Button(wl, text="Browse…",
                    command=lambda: self._browse_wordlist(self.api_wordlist)
                    ).grid(row=0, column=2)
-        ttk.Label(wl, text="Assetnote list (-A):").grid(row=1, column=0, sticky="w")
-        self.api_assetnote = ttk.Entry(wl)
-        self.api_assetnote.grid(row=1, column=1, sticky="w", padx=4)
-        ttk.Label(wl, text="e.g. apiroutes-210328 (auto-downloads; overrides file if set)",
-                  foreground="#888").grid(row=1, column=2, sticky="w")
         dlbtn = ttk.Button(wl, text="Download kite wordlists…",
                            command=self.start_kite_download)
-        dlbtn.grid(row=2, column=0, columnspan=2, sticky="w", pady=(4, 0))
+        dlbtn.grid(row=1, column=0, columnspan=2, sticky="w", pady=(4, 0))
         self.run_buttons.append(dlbtn)
         ttk.Label(wl, text="routes-small (~0.4 MB) + optional routes-large (~36 MB) "
                           "from Assetnote", foreground="#888"
-                  ).grid(row=2, column=2, sticky="w")
+                  ).grid(row=2, column=0, columnspan=3, sticky="w")
 
-        opt = ttk.Frame(tab)
-        opt.grid(row=4, column=0, columnspan=4, sticky="w", padx=4, pady=2)
-        ttk.Label(opt, text="Preflight depth:").pack(side="left")
+        self.api_adv = Advanced(tab)
+        self.api_adv.grid(row=4, column=0, columnspan=4, sticky="ew", padx=4)
+        an = ttk.Frame(self.api_adv.body)
+        an.grid(row=0, column=0, sticky="w", pady=2)
+        ttk.Label(an, text="Assetnote list (-A):").pack(side="left")
+        self.api_assetnote = ttk.Entry(an)
+        self.api_assetnote.pack(side="left", padx=4)
+        ttk.Label(an, text="e.g. apiroutes-210328 (auto-downloads; overrides the file)",
+                  foreground="#888").pack(side="left")
+        opt = ttk.Frame(self.api_adv.body)
+        opt.grid(row=1, column=0, sticky="w", pady=2)
         self.api_depth = tk.IntVar(value=1)
-        ttk.Spinbox(opt, from_=1, to=5, width=4, textvariable=self.api_depth
-                    ).pack(side="left", padx=4)
-        ttk.Label(opt, text="Conns/host:").pack(side="left")
         self.api_conns = tk.IntVar(value=3)
-        ttk.Spinbox(opt, from_=1, to=20, width=4, textvariable=self.api_conns
-                    ).pack(side="left", padx=4)
+        for label, var, high in (("Preflight depth:", self.api_depth, 5),
+                                 ("Conns/host:", self.api_conns, 20)):
+            ttk.Label(opt, text=label).pack(side="left")
+            ttk.Spinbox(opt, from_=1, to=high, width=4, textvariable=var
+                        ).pack(side="left", padx=(4, 12))
+        for item in (self.api_assetnote, self.api_depth, self.api_conns):
+            self.api_adv.track(item)
         btn = ttk.Button(tab, text="Scan API routes", command=self.start_kiterunner)
         btn.grid(row=5, column=0, sticky="w", padx=4, pady=4)
         self.run_buttons.append(btn)
@@ -5630,12 +5662,12 @@ class GhostReconGUI:
             tab, "Forbidden/▲401 URLs to try to bypass (one per line):",
             [("Load 403/401 from Dir Busting", self._load_forbidden_dirs)])
         btn = ttk.Button(tab, text="Try bypass techniques", command=self.start_bypass)
-        btn.grid(row=3, column=0, sticky="w", padx=4, pady=4)
+        btn.grid(row=4, column=0, sticky="w", padx=4, pady=4)
         self.run_buttons.append(btn)
         self.bypass_thorough = tk.BooleanVar(value=False)
         ttk.Checkbutton(
             tab, text="Thorough (full header matrix — many more requests/URL)",
-            variable=self.bypass_thorough).grid(row=3, column=1, sticky="w", padx=4)
+            variable=self.bypass_thorough).grid(row=3, column=0, sticky="w", padx=4, pady=(4, 0))
         self.outputs["bypass"] = self._make_output(tab)
 
     def _load_forbidden_dirs(self):
@@ -6667,8 +6699,14 @@ class GhostReconGUI:
                                  or self.state["live_hosts"])),
              ("Load subdomains",
               lambda: self._fill(self.shots_input, self.state.get("subdomains")))])
-        opt = ttk.Frame(tab)
-        opt.grid(row=3, column=0, columnspan=4, sticky="w", padx=4, pady=2)
+        self.shots_fullpage = tk.BooleanVar(value=False)
+        ttk.Checkbutton(tab, text="Full page", variable=self.shots_fullpage
+                        ).grid(row=3, column=0, sticky="w", padx=4, pady=2)
+
+        self.shots_adv = Advanced(tab)
+        self.shots_adv.grid(row=4, column=0, columnspan=4, sticky="ew", padx=4)
+        opt = ttk.Frame(self.shots_adv.body)
+        opt.grid(row=0, column=0, sticky="w", pady=2)
         self.shots_threads = tk.IntVar(value=4)
         self.shots_timeout = tk.IntVar(value=20)
         self.shots_delay = tk.IntVar(value=3)
@@ -6678,16 +6716,18 @@ class GhostReconGUI:
             ttk.Label(opt, text=label).pack(side="left", padx=(0, 2))
             ttk.Spinbox(opt, from_=lo, to=hi, width=4, textvariable=var
                         ).pack(side="left", padx=(0, 10))
-        self.shots_fullpage = tk.BooleanVar(value=False)
-        ttk.Checkbutton(opt, text="Full page", variable=self.shots_fullpage
-                        ).pack(side="left", padx=(0, 10))
-        ttk.Label(opt, text="Only codes:").pack(side="left")
-        self.shots_codes = ttk.Entry(opt, width=14)
+            self.shots_adv.track(var)
+        only = ttk.Frame(self.shots_adv.body)
+        only.grid(row=1, column=0, sticky="w", pady=2)
+        ttk.Label(only, text="Only codes:").pack(side="left")
+        self.shots_codes = ttk.Entry(only, width=14)
         self.shots_codes.pack(side="left", padx=4)
-        ttk.Label(opt, text="(e.g. 200,401,403; blank = all)").pack(side="left")
+        ttk.Label(only, text="(e.g. 200,401,403; blank = all)", foreground="#888"
+                  ).pack(side="left")
+        self.shots_adv.track(self.shots_codes)
 
         bar = ttk.Frame(tab)
-        bar.grid(row=4, column=0, columnspan=4, sticky="w", padx=4, pady=4)
+        bar.grid(row=5, column=0, columnspan=4, sticky="w", padx=4, pady=4)
         btn = ttk.Button(bar, text="Take screenshots", command=self.start_screenshots)
         btn.pack(side="left")
         self.run_buttons.append(btn)
@@ -7153,13 +7193,16 @@ class GhostReconGUI:
         ttk.Spinbox(o1, from_=1, to=3, width=4,
                     textvariable=self.sqlmap_risk).pack(side="left", padx=4)
         self.sqlmap_autoparam = tk.BooleanVar(value=True)
-        ttk.Checkbutton(o1, text="Auto-detect & target likely params (-p)",
+        ttk.Checkbutton(o1, text="Auto-pick likely params (-p)",
                         variable=self.sqlmap_autoparam).pack(side="left", padx=6)
         self.sqlmap_waf = tk.BooleanVar(value=True)
         ttk.Checkbutton(o1, text="WAF detect + adapt tamper",
                         variable=self.sqlmap_waf).pack(side="left")
-        o2 = ttk.Frame(tab)
-        o2.grid(row=5, column=0, columnspan=3, sticky="w", padx=4, pady=2)
+        self.sqlmap_adv = Advanced(tab)
+        self.sqlmap_adv.grid(row=5, column=0, columnspan=3, sticky="ew", padx=4)
+        self.sqlmap_adv.body.columnconfigure(0, weight=1)
+        o2 = ttk.Frame(self.sqlmap_adv.body)
+        o2.grid(row=0, column=0, sticky="w", pady=2)
         self.sqlmap_dbs = tk.BooleanVar(value=True)
         self.sqlmap_banner = tk.BooleanVar(value=True)
         self.sqlmap_curuser = tk.BooleanVar(value=False)
@@ -7171,11 +7214,14 @@ class GhostReconGUI:
                         variable=self.sqlmap_curuser).pack(side="left")
         ttk.Checkbutton(o2, text="--random-agent",
                         variable=self.sqlmap_randagent).pack(side="left", padx=6)
-        o3 = ttk.Frame(tab)
-        o3.grid(row=6, column=0, columnspan=3, sticky="ew", padx=4, pady=2)
+        o3 = ttk.Frame(self.sqlmap_adv.body)
+        o3.grid(row=1, column=0, sticky="ew", pady=2)
         ttk.Label(o3, text="Extra args:").pack(side="left")
         self.sqlmap_extra = ttk.Entry(o3)
         self.sqlmap_extra.pack(side="left", fill="x", expand=True, padx=4)
+        for item in (self.sqlmap_dbs, self.sqlmap_banner, self.sqlmap_curuser,
+                     self.sqlmap_randagent, self.sqlmap_extra):
+            self.sqlmap_adv.track(item)
         btn = ttk.Button(tab, text="Run SQLMap", command=self.start_sqlmap)
         btn.grid(row=7, column=0, sticky="w", padx=4, pady=4)
         self.run_buttons.append(btn)
@@ -7324,13 +7370,18 @@ class GhostReconGUI:
                               padding=6)
         tech.grid(row=4, column=0, columnspan=3, sticky="ew", padx=4, pady=4)
         self.lfi_tech = {}
-        for code, (_flag, label, default) in self.LFI_LOCAL_TECHNIQUES.items():
+        for i, (code, (_flag, label, default)) in enumerate(
+                self.LFI_LOCAL_TECHNIQUES.items()):
             var = tk.BooleanVar(value=default)
             self.lfi_tech[code] = var
-            ttk.Checkbutton(tech, text=label, variable=var).pack(side="left", padx=3)
-        cbf = ttk.LabelFrame(tab, text="External callback vectors "
+            ttk.Checkbutton(tech, text=label, variable=var).grid(
+                row=i // 5, column=i % 5, sticky="w", padx=(3, 10))
+        self.lfi_adv = Advanced(tab)
+        self.lfi_adv.grid(row=5, column=0, columnspan=3, sticky="ew", padx=4)
+        self.lfi_adv.body.columnconfigure(0, weight=1)
+        cbf = ttk.LabelFrame(self.lfi_adv.body, text="External callback vectors "
                                        "(require Settings opt-in)", padding=6)
-        cbf.grid(row=5, column=0, columnspan=3, sticky="ew", padx=4, pady=4)
+        cbf.grid(row=0, column=0, sticky="ew", pady=(0, 4))
         cbf.columnconfigure(2, weight=1)
         self.lfi_rfi = tk.BooleanVar(value=False)
         self.lfi_revshell = tk.BooleanVar(value=False)
@@ -7349,14 +7400,21 @@ class GhostReconGUI:
         self.lfi_lport.pack(side="left", padx=3)
         self.lfi_cb_status = ttk.Label(cbf, text="", wraplength=640, justify="left")
         self.lfi_cb_status.grid(row=2, column=0, columnspan=3, sticky="w", pady=(3, 0))
-        o3 = ttk.Frame(tab)
-        o3.grid(row=6, column=0, columnspan=3, sticky="ew", padx=4, pady=2)
+        o3 = ttk.Frame(self.lfi_adv.body)
+        o3.grid(row=1, column=0, sticky="ew", pady=2)
         ttk.Label(o3, text="Extra args:").pack(side="left")
         self.lfi_extra = ttk.Entry(o3)
         self.lfi_extra.pack(side="left", fill="x", expand=True, padx=4)
         self.lfi_quick = tk.BooleanVar(value=False)
         ttk.Checkbutton(o3, text="Quick (-q)",
                         variable=self.lfi_quick).pack(side="left", padx=4)
+        self.lfi_adv.track(self.lfi_rfi)
+        self.lfi_adv.track(     # lhost/lport are only used by the reverse shell
+            self.lfi_revshell, self.lfi_lhost, self.lfi_lport,
+            value=lambda: self.lfi_revshell.get() and (self.lfi_lhost.get().strip(),
+                                                       self.lfi_lport.get().strip()))
+        self.lfi_adv.track(self.lfi_quick)
+        self.lfi_adv.track(self.lfi_extra)
         btn = ttk.Button(tab, text="Run LFImap", command=self.start_lfimap)
         btn.grid(row=7, column=0, sticky="w", padx=4, pady=4)
         self.run_buttons.append(btn)
@@ -7543,8 +7601,11 @@ class GhostReconGUI:
         ttk.Button(frow, text="Browse…", command=lambda: self._choose_file(
             self.dalfox_file, [("URL list", "*.txt"), ("All files", "*")],
             "Choose a URL list")).grid(row=0, column=2)
-        o1 = ttk.Frame(tab)
-        o1.grid(row=4, column=0, columnspan=3, sticky="w", padx=4, pady=2)
+        self.dalfox_adv = Advanced(tab)
+        self.dalfox_adv.grid(row=5, column=0, columnspan=3, sticky="ew", padx=4)
+        self.dalfox_adv.body.columnconfigure(0, weight=1)
+        o1 = ttk.Frame(self.dalfox_adv.body)
+        o1.grid(row=0, column=0, sticky="w", pady=2)
         ttk.Label(o1, text="Workers:").pack(side="left")
         self.dalfox_workers = tk.IntVar(value=40)
         ttk.Spinbox(o1, from_=1, to=200, width=5,
@@ -7556,15 +7617,18 @@ class GhostReconGUI:
         ttk.Checkbutton(o1, text="--follow-redirects",
                         variable=self.dalfox_followredirect).pack(side="left")
         bl = ttk.Frame(tab)
-        bl.grid(row=5, column=0, columnspan=3, sticky="ew", padx=4, pady=2)
+        bl.grid(row=4, column=0, columnspan=3, sticky="ew", padx=4, pady=2)
         ttk.Label(bl, text="Blind XSS callback (optional, -b):").pack(side="left")
         self.dalfox_blind = ttk.Entry(bl)
         self.dalfox_blind.pack(side="left", fill="x", expand=True, padx=4)
-        o3 = ttk.Frame(tab)
-        o3.grid(row=6, column=0, columnspan=3, sticky="ew", padx=4, pady=2)
+        o3 = ttk.Frame(self.dalfox_adv.body)
+        o3.grid(row=1, column=0, sticky="ew", pady=2)
         ttk.Label(o3, text="Extra args:").pack(side="left")
         self.dalfox_extra = ttk.Entry(o3)
         self.dalfox_extra.pack(side="left", fill="x", expand=True, padx=4)
+        for item in (self.dalfox_workers, self.dalfox_wafevasion,
+                     self.dalfox_followredirect, self.dalfox_extra):
+            self.dalfox_adv.track(item)
         btn = ttk.Button(tab, text="Run Dalfox", command=self.start_dalfox)
         btn.grid(row=7, column=0, sticky="w", padx=4, pady=4)
         self.run_buttons.append(btn)
@@ -8095,13 +8159,11 @@ class GhostReconGUI:
         opt3.columnconfigure(1, weight=1)
         ttk.Label(opt3, text="Open redirect on the target (optional, put FUZZ where "
                              "the destination goes):").grid(row=0, column=0, sticky="w")
-        redirect = tk.StringVar()
-        self.ssrf_redirect = ttk.Entry(opt3, textvariable=redirect)
+        self.ssrf_redirect = ttk.Entry(opt3)
         self.ssrf_redirect.grid(row=0, column=1, sticky="ew", padx=4)
-        for var in (self.ssrf_rebind, self.ssrf_ports, self.ssrf_cmdi,
-                    self.ssrf_port, self.ssrf_threads):
-            self.ssrf_adv.track(var)
-        self.ssrf_adv.track(redirect, value=lambda: redirect.get().strip())
+        for item in (self.ssrf_rebind, self.ssrf_ports, self.ssrf_cmdi,
+                     self.ssrf_port, self.ssrf_threads, self.ssrf_redirect):
+            self.ssrf_adv.track(item)
 
         act = ttk.Frame(tab)
         act.grid(row=6, column=0, columnspan=4, sticky="w", padx=4, pady=4)
@@ -8273,7 +8335,6 @@ class GhostReconGUI:
             messagebox.showwarning("Input", "The open redirect must be a URL containing "
                                             "FUZZ, e.g. https://target/go?url=FUZZ")
             return
-        self.ssrf_adv.show(False)   # leave the room to the results
         self._launch(self.run_ssrf, self.outputs["ssrf"], (urls,))
 
     @staticmethod
@@ -9293,52 +9354,57 @@ class GhostReconGUI:
 
         opts = ttk.Frame(tab)
         opts.grid(row=2, column=0, sticky="ew", pady=(4, 0))
-        opts.columnconfigure(0, weight=1)
         opts.columnconfigure(1, weight=1)
-        sf = ttk.LabelFrame(opts, text="strings", padding=6)
-        sf.grid(row=0, column=0, sticky="nsew", padx=(0, 4))
-        ttk.Label(sf, text="Min length:").grid(row=0, column=0, sticky="w")
-        self.fa_minlen = tk.StringVar(value="6")
-        ttk.Spinbox(sf, from_=3, to=64, width=5, textvariable=self.fa_minlen
-                    ).grid(row=0, column=1, sticky="w", padx=4)
-        ttk.Label(sf, text="Encoding:").grid(row=0, column=2, sticky="w", padx=(8, 0))
-        self.fa_enc = ttk.Combobox(sf, state="readonly", width=28,
-                                   values=list(self.FA_ENCODINGS))
-        self.fa_enc.set(next(iter(self.FA_ENCODINGS)))
-        self.fa_enc.grid(row=0, column=3, sticky="w", padx=4)
-        ttk.Label(sf, text="Also grep (regex):").grid(row=1, column=0, columnspan=2,
-                                                      sticky="w", pady=(4, 0))
+        ttk.Label(opts, text="strings:").grid(row=0, column=0, sticky="w")
+        sf = ttk.Frame(opts)
+        sf.grid(row=0, column=1, sticky="ew", padx=(6, 0), pady=2)
+        ttk.Label(sf, text="Also grep (regex):").pack(side="left")
         self.fa_grep = ttk.Entry(sf)
-        self.fa_grep.grid(row=1, column=2, columnspan=2, sticky="ew", padx=4, pady=(4, 0))
-        sf.columnconfigure(3, weight=1)
-        self.fa_show_all = tk.BooleanVar(value=False)
-        ttk.Checkbutton(sf, text="Show every string in the output (full dump is always saved)",
-                        variable=self.fa_show_all).grid(row=2, column=0, columnspan=4,
-                                                        sticky="w", pady=(4, 0))
-
-        tf = ttk.LabelFrame(opts, text="trufflehog", padding=6)
-        tf.grid(row=0, column=1, sticky="nsew", padx=(4, 0))
+        self.fa_grep.pack(side="left", fill="x", expand=True, padx=(4, 0))
+        ttk.Label(opts, text="trufflehog:").grid(row=1, column=0, sticky="w")
+        tf = ttk.Frame(opts)
+        tf.grid(row=1, column=1, sticky="w", padx=(6, 0), pady=2)
         self.fa_verify = tk.BooleanVar(value=True)
         self.fa_only_verified = tk.BooleanVar(value=False)
-        self.fa_deep = tk.BooleanVar(value=True)
         ttk.Checkbutton(tf, text="Verify secrets live (calls each provider's API)",
-                        variable=self.fa_verify).grid(row=0, column=0, sticky="w")
+                        variable=self.fa_verify).pack(side="left", padx=(0, 12))
         ttk.Checkbutton(tf, text="Show only verified secrets",
-                        variable=self.fa_only_verified).grid(row=1, column=0, sticky="w")
-        ttk.Checkbutton(tf, text="Also scan strings pulled from binaries "
-                                 "(trufflehog skips DLL/EXE on its own)",
-                        variable=self.fa_deep).grid(row=2, column=0, sticky="w")
+                        variable=self.fa_only_verified).pack(side="left")
+
+        self.fa_adv = Advanced(tab)
+        self.fa_adv.grid(row=3, column=0, sticky="ew")
+        enc = ttk.Frame(self.fa_adv.body)
+        enc.grid(row=0, column=0, sticky="w", pady=2)
+        ttk.Label(enc, text="Min string length:").pack(side="left")
+        self.fa_minlen = tk.StringVar(value="6")
+        ttk.Spinbox(enc, from_=3, to=64, width=5, textvariable=self.fa_minlen
+                    ).pack(side="left", padx=(4, 12))
+        ttk.Label(enc, text="Encoding:").pack(side="left")
+        self.fa_enc = ttk.Combobox(enc, state="readonly", width=28,
+                                   values=list(self.FA_ENCODINGS))
+        self.fa_enc.set(next(iter(self.FA_ENCODINGS)))
+        self.fa_enc.pack(side="left", padx=4)
+        self.fa_show_all = tk.BooleanVar(value=False)
+        ttk.Checkbutton(self.fa_adv.body, variable=self.fa_show_all,
+                        text="Show every string in the output (full dump is always saved)"
+                        ).grid(row=1, column=0, sticky="w")
+        self.fa_deep = tk.BooleanVar(value=True)
+        ttk.Checkbutton(self.fa_adv.body, variable=self.fa_deep,
+                        text="trufflehog: also scan strings pulled from binaries "
+                             "(it skips DLL/EXE on its own)"
+                        ).grid(row=2, column=0, sticky="w")
+        for item in (self.fa_minlen, self.fa_enc, self.fa_show_all, self.fa_deep):
+            self.fa_adv.track(item)
 
         act = ttk.Frame(tab)
-        act.grid(row=3, column=0, sticky="ew", pady=(6, 0))
+        act.grid(row=4, column=0, sticky="ew", pady=(4, 0))
         for label, cmd in (("Run Strings", self.start_fa_strings),
                            ("Run TruffleHog", self.start_fa_trufflehog),
                            ("Extract archives", self.start_fa_extract)):
             btn = ttk.Button(act, text=label, command=cmd)
             btn.pack(side="left", padx=(0, 4))
             self.run_buttons.append(btn)
-        ttk.Label(act, text="Runs on the selected rows, or on every file if none "
-                            "are selected.", foreground="#888").pack(side="left", padx=8)
+        ttk.Label(act, text="Runs on the selected rows, or on every file.", foreground="#888").pack(side="left", padx=8)
         self.outputs["fileanalysis"] = self._make_output(tab)
 
     # ---- file list ---- #
