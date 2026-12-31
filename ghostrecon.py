@@ -733,6 +733,59 @@ class PageHost(ttk.Frame):
         return name
 
 
+class Advanced(ttk.Frame):
+    """Foldable section for a page's less-used options, closed by default. Put
+    the widgets in `.body` and `track()` their variables: the heading then says
+    how many settings differ from their defaults, so a hidden one can't go
+    unnoticed."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.columnconfigure(0, weight=1)
+        self._tracked = []          # (variables, effective value getter, default)
+        self.is_open = False
+        self.head = ttk.Button(self, style="Advanced.TButton", command=self.toggle)
+        self.head.grid(row=0, column=0, sticky="w")
+        self.body = ttk.Frame(self, padding=(18, 2, 0, 2))
+        self.body.grid(row=1, column=0, sticky="ew")
+        self.body.grid_remove()
+        self._refresh()
+
+    def track(self, *variables, value=None):
+        """Count `variables` as one setting whose current value is the default.
+        `value` returns what the setting really does, for when a change to one
+        of the variables may have no effect."""
+        value = value or (lambda: tuple(v.get() for v in variables))
+        self._tracked.append((variables, value, value()))
+        for v in variables:
+            v.trace_add("write", self._refresh)
+
+    def changed(self):
+        n = 0
+        for _vars, value, default in self._tracked:
+            try:
+                n += value() != default
+            except (tk.TclError, ValueError):    # number box empty or mid-typing
+                n += 1
+        return n
+
+    def toggle(self):
+        self.show(not self.is_open)
+
+    def show(self, is_open=True):
+        self.is_open = is_open
+        if is_open:
+            self.body.grid()
+        else:
+            self.body.grid_remove()
+        self._refresh()
+
+    def _refresh(self, *_):
+        n = self.changed()
+        self.head.configure(text=("▾" if self.is_open else "▸") + " Advanced"
+                                 + (f" ({n} changed)" if n else ""))
+
+
 class GhostReconGUI:
     # Sidebar: (group, pages). Every page a builder adds must be listed once.
     NAV = (
@@ -2551,9 +2604,6 @@ class GhostReconGUI:
         self.db_use_ffuf = tk.BooleanVar(value=True)
         ttk.Checkbutton(row2, text="dirb", variable=self.db_use_dirb).pack(side="left", padx=(16, 4))
         ttk.Checkbutton(row2, text="ffuf", variable=self.db_use_ffuf).pack(side="left", padx=4)
-        btn = ttk.Button(row2, text="Bust directories", command=self.start_dirbust)
-        btn.pack(side="right")
-        self.run_buttons.append(btn)
 
         # Wordlists
         wl = ttk.LabelFrame(tab, text="Wordlists", padding=6)
@@ -2573,69 +2623,88 @@ class GhostReconGUI:
         ttk.Label(wl, text="Extensions:").grid(row=2, column=0, sticky="w")
         extf = ttk.Frame(wl)
         extf.grid(row=2, column=1, columnspan=2, sticky="ew", padx=4, pady=(3, 1))
-        self._ext_widgets(extf, hint="e.g. .aspx,.asp,.html  (word -> word.aspx; blank = off)")
+        self._ext_widgets(extf, hint="e.g. .aspx,.html")
 
-        opts = ttk.Frame(tab)
-        opts.grid(row=4, column=0, columnspan=4, sticky="ew", padx=5, pady=(6, 0))
+        self.db_adv = Advanced(tab)
+        self.db_adv.grid(row=4, column=0, columnspan=4, sticky="ew", padx=5, pady=(4, 0))
+        opts = self.db_adv.body
         opts.columnconfigure(0, weight=1)
-        opts.columnconfigure(1, weight=1)
 
         # ffuf filters: checkbox enables the flag, entry holds its value
         flt = ttk.LabelFrame(opts, text="ffuf filters", padding=6)
-        flt.grid(row=0, column=0, sticky="nsew", padx=(0, 4))
+        flt.grid(row=0, column=0, sticky="ew")
+        # -ac, -mc and -fc on the first line, the other filters on the second
+        lines = [ttk.Frame(flt), ttk.Frame(flt)]
+        for line in lines:
+            line.pack(fill="x", pady=1)
         self.ffuf_filters = {}
         specs = [
             ("-ac", "Auto-calibrate (-ac)", None, True),
             ("-mc", "Match codes (-mc)", "200-299,301,302,307,401,403,405,500", True),
             ("-fc", "Filter codes (-fc)", "404", False),
-            ("-fs", "Filter size (-fs)", "", False),
-            ("-fw", "Filter words (-fw)", "", False),
-            ("-fl", "Filter lines (-fl)", "", False),
-            ("-fr", "Filter regex (-fr)", "", False),
+            ("-fs", "Size (-fs)", "", False),
+            ("-fw", "Words (-fw)", "", False),
+            ("-fl", "Lines (-fl)", "", False),
+            ("-fr", "Regex (-fr)", "", False),
         ]
+        ttk.Label(lines[1], text="Hide:").pack(side="left", padx=(0, 6))
         for i, (flag, label, default, on) in enumerate(specs):
-            # -ac alone on the first row, then the value filters two per row
-            r, c = (0, 0) if i == 0 else (1 + (i - 1) // 2, (i - 1) % 2)
-            cell = ttk.Frame(flt)
-            cell.grid(row=r, column=c, sticky="w", padx=(0, 10), pady=1)
+            line = lines[i > 2]
             var = tk.BooleanVar(value=on)
-            ttk.Checkbutton(cell, text=label, variable=var).pack(side="left")
+            ttk.Checkbutton(line, text=label, variable=var).pack(side="left")
             val = None
             if default is not None:
                 val = tk.StringVar(value=default)
-                ttk.Entry(cell, textvariable=val, width=14 if flag != "-mc" else 22
-                          ).pack(side="left", padx=(4, 0))
+                wide = flag in ("-mc", "-fr")    # these take whatever room is left
+                ttk.Entry(line, textvariable=val, width=12 if wide else 5).pack(
+                    side="left", padx=(4, 10), fill="x", expand=wide)
             self.ffuf_filters[flag] = (var, val)
+            if val is None:
+                self.db_adv.track(var)
+            else:   # a value only matters while its box is ticked
+                self.db_adv.track(var, val, value=lambda on=var, v=val:
+                                  on.get() and v.get().strip())
 
         # Throttle / evasion
         thr = ttk.LabelFrame(opts, text="Throttle", padding=6)
-        thr.grid(row=0, column=1, sticky="nsew", padx=(4, 0))
-        ttk.Label(thr, text="Preset:").grid(row=0, column=0, sticky="w")
-        self.throttle_preset = ttk.Combobox(thr, state="readonly", width=20,
+        thr.grid(row=1, column=0, sticky="ew", pady=(4, 0))
+        nums = ttk.Frame(thr)
+        nums.pack(fill="x", pady=1)
+        ttk.Label(nums, text="Preset:").pack(side="left")
+        self.throttle_preset = ttk.Combobox(nums, state="readonly", width=20,
                                             values=list(THROTTLE_PRESETS) + ["Custom"])
-        self.throttle_preset.grid(row=0, column=1, columnspan=3, sticky="w", padx=4, pady=1)
+        self.throttle_preset.pack(side="left", padx=(4, 12))
         self.throttle_preset.bind("<<ComboboxSelected>>", self._apply_throttle_preset)
 
         self.db_threads = tk.IntVar()
         self.db_rate = tk.IntVar()
         self.db_jitter = tk.BooleanVar()
-        ttk.Label(thr, text="Threads:").grid(row=1, column=0, sticky="w")
-        ttk.Spinbox(thr, from_=1, to=200, width=5, textvariable=self.db_threads,
-                    command=self._throttle_custom).grid(row=1, column=1, sticky="w", padx=4, pady=1)
-        ttk.Label(thr, text="Max req/s (0 = no limit):").grid(row=1, column=2, sticky="w")
-        ttk.Spinbox(thr, from_=0, to=1000, width=5, textvariable=self.db_rate,
-                    command=self._throttle_custom).grid(row=1, column=3, sticky="w", padx=4, pady=1)
-        ttk.Checkbutton(thr, text="Random delay jitter (ffuf -p 0.1-1.0)",
-                        variable=self.db_jitter, command=self._throttle_custom
-                        ).grid(row=2, column=0, columnspan=4, sticky="w")
+        for label, var, low, high in (("Threads:", self.db_threads, 1, 200),
+                                      ("Max req/s (0 = no limit):", self.db_rate, 0, 1000)):
+            ttk.Label(nums, text=label).pack(side="left")
+            ttk.Spinbox(nums, from_=low, to=high, width=5, textvariable=var,
+                        command=self._throttle_custom).pack(side="left", padx=(4, 12))
         self.db_browser_ua = tk.BooleanVar(value=True)
-        ttk.Checkbutton(thr, text="Browser User-Agent (tool UAs are often WAF-blocked)",
-                        variable=self.db_browser_ua).grid(row=3, column=0, columnspan=4, sticky="w")
         self.db_recursive = tk.BooleanVar(value=False)
-        ttk.Checkbutton(thr, text="Recurse into found dirs (multiplies requests)",
-                        variable=self.db_recursive).grid(row=4, column=0, columnspan=4, sticky="w")
+        checks = ttk.Frame(thr)
+        checks.pack(fill="x")
+        ttk.Checkbutton(checks, text="Random delay jitter (ffuf -p 0.1-1.0)",
+                        variable=self.db_jitter, command=self._throttle_custom
+                        ).grid(row=0, column=0, sticky="w", padx=(0, 12))
+        ttk.Checkbutton(checks, text="Browser User-Agent (tool UAs are often WAF-blocked)",
+                        variable=self.db_browser_ua).grid(row=0, column=1, sticky="w")
+        ttk.Checkbutton(checks, text="Recurse into found dirs (multiplies requests)",
+                        variable=self.db_recursive).grid(row=1, column=0, columnspan=2,
+                                                         sticky="w")
         self.throttle_preset.set("Polite")
         self._apply_throttle_preset()
+        self.db_adv.track(self.db_threads, self.db_rate, self.db_jitter)   # one: the preset
+        self.db_adv.track(self.db_browser_ua)
+        self.db_adv.track(self.db_recursive)
+
+        btn = ttk.Button(tab, text="Bust directories", command=self.start_dirbust)
+        btn.grid(row=5, column=0, sticky="w", padx=5, pady=4)
+        self.run_buttons.append(btn)
 
         # Results (merged dirb + ffuf) above the live log, resizable split
         paned = ttk.PanedWindow(tab, orient=tk.VERTICAL)
@@ -2843,6 +2912,11 @@ class GhostReconGUI:
         self.style.configure("TLabelframe.Label", background=t["bg"], foreground=t["fg"])
         self.style.configure("TButton", background=t["accent"], foreground="#ffffff")
         self.style.map("TButton", background=[("active", t["accent"]), ("disabled", t["tab_bg"])])
+
+        self.style.configure("Advanced.TButton", background=t["bg"], foreground=t["fg"],
+                             relief="flat", borderwidth=0, anchor="w", padding=(2, 3))
+        self.style.map("Advanced.TButton", background=[("active", t["tab_bg"])],
+                       foreground=[("active", t["tab_fg"])])
 
         # Entry / Combobox: make field + typed text readable in both themes
         self.style.configure("TEntry", fieldbackground=t["text_bg"],
@@ -4200,6 +4274,7 @@ class GhostReconGUI:
             try:
                 self._dirbust_fspec()
             except ValueError as e:
+                self.db_adv.show()
                 messagebox.showwarning("ffuf filters", f"Dir Busting page: {e}")
                 return
         if not any(v.get() for v in self.os_stage_vars.values()):
@@ -4931,6 +5006,7 @@ class GhostReconGUI:
             cfg["threads"] = max(1, int(self.db_threads.get()))
             cfg["rate"] = max(0, int(self.db_rate.get()))
         except (tk.TclError, ValueError):
+            self.db_adv.show()
             messagebox.showwarning("Throttle", "Threads and req/s must be whole numbers.")
             return
         cfg["jitter"] = self.db_jitter.get()
@@ -4947,10 +5023,12 @@ class GhostReconGUI:
         try:
             cfg["fspec"] = self._dirbust_fspec()
         except ValueError as e:
+            self.db_adv.show()
             messagebox.showwarning("ffuf filters", str(e))
             return
 
         self.dirbust_tree.delete(*self.dirbust_tree.get_children())
+        self.db_adv.show(False)     # leave the room to the results
         self._launch(self.run_dirbust, self.outputs["dir"], (targets, cfg))
 
     def _dirbust_fspec(self):
@@ -7969,22 +8047,12 @@ class GhostReconGUI:
         self.ssrf_mode.set("Built-in listener")
         self.ssrf_mode.pack(side="left", padx=4)
         ttk.Label(opt, text="Listener host:").pack(side="left")
-        self.ssrf_host = ttk.Entry(opt, width=14)
+        self.ssrf_host = ttk.Entry(opt, width=18)
         self.ssrf_host.insert(0, "127.0.0.1")
         self.ssrf_host.pack(side="left", padx=4)
-        ttk.Label(opt, text="port:").pack(side="left")
-        self.ssrf_port = tk.IntVar(value=8749)
-        ttk.Spinbox(opt, from_=1024, to=65535, width=7,
-                    textvariable=self.ssrf_port).pack(side="left", padx=4)
-        ttk.Label(opt, text="Threads:").pack(side="left")
-        self.ssrf_threads = tk.IntVar(value=5)
-        ttk.Spinbox(opt, from_=1, to=30, width=4,
-                    textvariable=self.ssrf_threads).pack(side="left", padx=4)
-        ttk.Label(opt, text="(target must be able to reach it)",
+        ttk.Label(opt, text="(target must reach it)",
                   foreground="#888").pack(side="left", padx=4)
 
-        opt2 = ttk.Frame(tab)
-        opt2.grid(row=4, column=0, columnspan=4, sticky="w", padx=4, pady=2)
         self.ssrf_metadata = tk.BooleanVar(value=True)
         self.ssrf_headers = tk.BooleanVar(value=True)
         self.ssrf_bypass = tk.BooleanVar(value=True)
@@ -7992,24 +8060,48 @@ class GhostReconGUI:
         self.ssrf_rebind = tk.BooleanVar(value=False)
         self.ssrf_ports = tk.BooleanVar(value=False)
         self.ssrf_cmdi = tk.BooleanVar(value=False)
-        for i, (label, var) in enumerate((
-                ("Cloud metadata", self.ssrf_metadata),
-                ("Header injection", self.ssrf_headers),
-                ("Filter bypasses", self.ssrf_bypass),
-                ("file:// + php:// read", self.ssrf_files),
-                ("DNS rebinding (rbndr.us)", self.ssrf_rebind),
-                ("Internal ports (noisy)", self.ssrf_ports),
-                ("Command injection in URL (runs whoami)", self.ssrf_cmdi))):
-            ttk.Checkbutton(opt2, text=label, variable=var).grid(
-                row=i // 4, column=i % 4, sticky="w", padx=(0, 10))
 
-        opt3 = ttk.Frame(tab)
-        opt3.grid(row=5, column=0, columnspan=4, sticky="ew", padx=4, pady=2)
+        def checks(parent, row, items):
+            frame = ttk.Frame(parent)
+            frame.grid(row=row, column=0, columnspan=4, sticky="w", pady=2)
+            for label, var in items:
+                ttk.Checkbutton(frame, text=label, variable=var).pack(
+                    side="left", padx=(0, 10))
+            return frame
+
+        checks(tab, 4, (("Cloud metadata", self.ssrf_metadata),
+                        ("Header injection", self.ssrf_headers),
+                        ("Filter bypasses", self.ssrf_bypass),
+                        ("file:// + php:// read", self.ssrf_files))).grid(padx=4)
+
+        self.ssrf_adv = Advanced(tab)
+        self.ssrf_adv.grid(row=5, column=0, columnspan=4, sticky="ew", padx=4)
+        adv = self.ssrf_adv.body
+        adv.columnconfigure(0, weight=1)
+        checks(adv, 0, (("DNS rebinding (rbndr.us)", self.ssrf_rebind),
+                        ("Internal ports (noisy)", self.ssrf_ports),
+                        ("Command injection in URL (runs whoami)", self.ssrf_cmdi)))
+        nums = ttk.Frame(adv)
+        nums.grid(row=1, column=0, sticky="w", pady=2)
+        self.ssrf_port = tk.IntVar(value=8749)
+        self.ssrf_threads = tk.IntVar(value=5)
+        for label, var, low, high in (("Listener port:", self.ssrf_port, 1024, 65535),
+                                      ("Threads:", self.ssrf_threads, 1, 30)):
+            ttk.Label(nums, text=label).pack(side="left")
+            ttk.Spinbox(nums, from_=low, to=high, width=7,
+                        textvariable=var).pack(side="left", padx=(4, 12))
+        opt3 = ttk.Frame(adv)
+        opt3.grid(row=2, column=0, sticky="ew", pady=2)
         opt3.columnconfigure(1, weight=1)
         ttk.Label(opt3, text="Open redirect on the target (optional, put FUZZ where "
                              "the destination goes):").grid(row=0, column=0, sticky="w")
-        self.ssrf_redirect = ttk.Entry(opt3)
+        redirect = tk.StringVar()
+        self.ssrf_redirect = ttk.Entry(opt3, textvariable=redirect)
         self.ssrf_redirect.grid(row=0, column=1, sticky="ew", padx=4)
+        for var in (self.ssrf_rebind, self.ssrf_ports, self.ssrf_cmdi,
+                    self.ssrf_port, self.ssrf_threads):
+            self.ssrf_adv.track(var)
+        self.ssrf_adv.track(redirect, value=lambda: redirect.get().strip())
 
         act = ttk.Frame(tab)
         act.grid(row=6, column=0, columnspan=4, sticky="w", padx=4, pady=4)
@@ -8177,9 +8269,11 @@ class GhostReconGUI:
             return
         redir = self.ssrf_redirect.get().strip()
         if redir and not (is_url(redir) and "FUZZ" in redir):
+            self.ssrf_adv.show()
             messagebox.showwarning("Input", "The open redirect must be a URL containing "
                                             "FUZZ, e.g. https://target/go?url=FUZZ")
             return
+        self.ssrf_adv.show(False)   # leave the room to the results
         self._launch(self.run_ssrf, self.outputs["ssrf"], (urls,))
 
     @staticmethod
